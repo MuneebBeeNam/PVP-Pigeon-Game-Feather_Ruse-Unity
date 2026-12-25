@@ -28,3 +28,4 @@ crashlytics-build.properties
 *.blend1
 /Blender/export/
 __pycache__/
+/Feather Ruse/AgentScripts/

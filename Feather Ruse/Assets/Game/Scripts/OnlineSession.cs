@@ -1,0 +1,67 @@
+using System;
+using System.Threading.Tasks;
+using Unity.Netcode;
+using Unity.Netcode.Transports.UTP;
+using Unity.Services.Multiplayer;
+
+/// <summary>Create, join and leave matches. The session service starts and stops netcode for online games.</summary>
+public static class OnlineSession
+{
+    public const int MaxPlayers = 8;
+
+    static ISession session;
+
+    public static string Code => session?.Code;
+    public static bool Online => session != null;
+
+    public static async Task HostAsync()
+    {
+        await RequireSignIn();
+        session = await MultiplayerService.Instance.CreateSessionAsync(NewOptions(isPrivate: true));
+    }
+
+    public static async Task JoinAsync(string code)
+    {
+        await RequireSignIn();
+        session = await MultiplayerService.Instance.JoinSessionByCodeAsync(code.Trim().ToUpperInvariant());
+    }
+
+    /// <summary>Join any open public match, or open one.</summary>
+    public static async Task QuickMatchAsync()
+    {
+        await RequireSignIn();
+        session = await MultiplayerService.Instance.MatchmakeSessionAsync(
+            new QuickJoinOptions { CreateSession = true }, NewOptions(isPrivate: false));
+    }
+
+    /// <summary>Offline match against computer rivals.</summary>
+    public static void Practice()
+    {
+        NetworkManager net = NetworkManager.Singleton;
+        ((UnityTransport)net.NetworkConfig.NetworkTransport).SetConnectionData("127.0.0.1", 0, "127.0.0.1");
+        if (!net.StartHost()) throw new InvalidOperationException("Could not start the practice match.");
+    }
+
+    public static async Task LeaveAsync()
+    {
+        ISession leaving = session;
+        session = null;
+        if (leaving != null)
+        {
+            // The session service shuts netcode down itself.
+            try { await leaving.LeaveAsync(); }
+            catch (SessionException) { /* already gone: the host left or the connection dropped */ }
+        }
+        NetworkManager net = NetworkManager.Singleton;
+        if (net != null && net.IsListening && !net.ShutdownInProgress) net.Shutdown();
+    }
+
+    static SessionOptions NewOptions(bool isPrivate) =>
+        new SessionOptions { MaxPlayers = MaxPlayers, IsPrivate = isPrivate, Name = "Feather Ruse" }.WithRelayNetwork();
+
+    static async Task RequireSignIn()
+    {
+        if (!await PlayerAuthentication.SignedIn)
+            throw new InvalidOperationException("Can't reach the online service. Check your connection, or try Practice.");
+    }
+}

@@ -1,0 +1,30 @@
+# Unity
+/Feather Ruse/[Ll]ibrary/
+/Feather Ruse/[Tt]emp/
+/Feather Ruse/[Oo]bj/
+/Feather Ruse/[Bb]uild/
+/Feather Ruse/[Bb]uilds/
+/Feather Ruse/[Ll]ogs/
+/Feather Ruse/[Uu]ser[Ss]ettings/
+/Feather Ruse/.utmp/
+/Feather Ruse/[Mm]emoryCaptures/
+/Feather Ruse/[Rr]ecordings/
+*.csproj
+*.sln
+*.slnx
+*.suo
+*.user
+*.pidb
+*.booproj
+.vs/
+.idea/
+*.apk
+*.aab
+*.keystore
+*.jks
+sysinfo.txt
+crashlytics-build.properties
+# Blender
+*.blend1
+/Blender/export/
+__pycache__/

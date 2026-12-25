@@ -25,6 +25,7 @@ public class GameUI : MonoBehaviour
     TMP_Text busyText, notice, timer, goal, carry, scores, toast, resultsTitle, resultsList, codeText, resultsWait;
     TMP_InputField nameField, codeField;
     Image shotReady, fade;
+    CanvasGroup toastGroup;
     Button again;
     float toastUntil, fadeLevel = 1f;
     int lastCarry;
@@ -185,7 +186,7 @@ public class GameUI : MonoBehaviour
 
         List<ScoreEntry> ranked = Ranked();
         scores.text = Table(ranked.Take(4), me.OwnerClientId);
-        toast.alpha = Mathf.Clamp01((toastUntil - Time.unscaledTime) * 3f);
+        toastGroup.alpha = Mathf.Clamp01((toastUntil - Time.unscaledTime) * 3f);
 
         bool ended = state == MatchState.Ended;
         if (results.activeSelf != ended) results.SetActive(ended);
@@ -307,8 +308,11 @@ public class GameUI : MonoBehaviour
         RectTransform bag = Panel(t, new Vector2(0.5f, 0f), new Vector2(0, 62), new Vector2(330, 80), Palette.Night.Alpha(0.6f));
         carry = Label(bag, "", 36, Palette.Snow, Vector2.zero, new Vector2(310, 70), FontStyles.Bold);
 
-        toast = Label(t, "", 42, Palette.Snow, Vector2.zero, new Vector2(1100, 60), FontStyles.Bold);
-        Place(toast.rectTransform, new Vector2(0.5f, 1f), new Vector2(0, -214), new Vector2(1100, 60));
+        RectTransform banner = Panel(t, new Vector2(0.5f, 1f), new Vector2(0, -206), new Vector2(900, 74), Palette.Night.Alpha(0.75f));
+        toastGroup = banner.gameObject.AddComponent<CanvasGroup>();
+        toastGroup.alpha = 0f;
+        toastGroup.blocksRaycasts = false;
+        toast = Label(banner, "", 38, Palette.Snow, Vector2.zero, new Vector2(860, 60), FontStyles.Bold);
 
         Image dot = Picture(t, "Reticle", circle, Palette.Snow.Alpha(0.9f));
         Place(dot.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(12, 12));

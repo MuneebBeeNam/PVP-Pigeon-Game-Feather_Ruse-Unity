@@ -82,14 +82,11 @@ public static class ProjectBuilder
     {
         var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(Models + "FR_Palette.png");
         palette = Mat("FR_Palette", "Universal Render Pipeline/Simple Lit", m => m.SetTexture("_BaseMap", tex));
-        glow = Mat("FR_Glow", "Universal Render Pipeline/Simple Lit", m =>
+        // Lamps, bulbs and windows are light sources, so they are unlit and bright enough to bloom.
+        glow = Mat("FR_Glow", "Universal Render Pipeline/Unlit", m =>
         {
             m.SetTexture("_BaseMap", tex);
-            m.SetTexture("_EmissionMap", tex);
-            m.SetColor("_EmissionColor", Color.white * 1.9f);
-            // URP switches emission off again on materials that don't declare a GI contribution.
-            m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
-            m.EnableKeyword("_EMISSION");
+            m.SetColor("_BaseColor", new Color(2.1f, 1.9f, 1.7f, 1f));
         });
         for (int i = 0; i < Palette.Scarves.Length; i++)
         {
@@ -330,7 +327,7 @@ public static class ProjectBuilder
             lights.transform.localScale = new Vector3(Vector3.Distance(from, to) / 8f, 1f, 1f);
         }
 
-        foreach (float a in new[] { 10f, 100f, 190f, 280f, 350f })
+        foreach (float a in new[] { 55f, 100f, 145f, 235f, 280f, 325f })
         {
             GameObject b = Put("Bench", Polar(a, 7f), a);
             Box(b, new Vector3(0f, 0.6f, -0.05f), new Vector3(2.4f, 1.2f, 0.7f));

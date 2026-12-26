@@ -66,6 +66,7 @@ the old walking-only game (1.1-1.6 KB/s) because birds now fly and shots must fe
 **Real phone (Redmi Note 11) hosting, PC joining over the relay, 250-365 ms round trip, different maps chosen:** 30 of 32
 hits confirmed, scores matched, and the phone held 60 fps. This found a bug the tests above missed because both sides had the
 same map open: objects are created in the active scene, so a joiner swapping maps destroyed the match it had just received.
+The same phone then joined a match hosted by the PC, again from another map, and played a kill replay at 60 fps.
 `GameBoot.LoadMap` now moves network objects out of a map before unloading it. Always test joining with different maps.
 
 Not checked yet: more than 2 players, two phones, mobile data, Quick match between two strangers, and the data

@@ -32,7 +32,7 @@ public class Agent
     public Bird Bird;
     public Arsenal Gear;
     public int Score;
-    public float BackAt;
+    public float OutAt, BackAt;
 }
 
 /// <summary>
@@ -162,13 +162,23 @@ public class MatchManager : NetworkBehaviour
     }
 
     /// <summary>A bird ran out of health. free is true when this one should not cost the shooter a point.</summary>
-    public void ServerKnockOut(Bird bird, Agent loser, Agent winner, Weapon w, bool free)
+    public void ServerKnockOut(Bird bird, Agent loser, Agent winner, Bird shooter, Weapon w, bool free)
     {
         if (loser != null)
         {
             loser.Bird = null;
+            loser.OutAt = Time.time;
             loser.BackAt = Time.time + outSeconds;
-            if (loser.Player != null) loser.Player.ServerSync(loser);
+            if (loser.Player != null)
+            {
+                loser.Player.ServerSync(loser);
+                if (shooter != null && shooter != bird)
+                {
+                    // They see it again through the shooter's eyes first.
+                    loser.BackAt = Time.time + Replay.Total + 0.1f;
+                    loser.Player.ReplayRpc(shooter.Slot.Value, bird.Slot.Value, w);
+                }
+            }
         }
         bird.ServerRelease();
         bird.Out.Value = true;
@@ -179,6 +189,12 @@ public class MatchManager : NetworkBehaviour
         if (loser != null || counts) KnockOutRpc(Place(winner == loser ? null : winner), Place(loser), w);
         WriteScores();
         if (counts && winner.Score >= winScore) State.Value = MatchState.Ended;
+    }
+
+    /// <summary>They skipped the replay, but still wait as long as anybody else.</summary>
+    public void ServerHurry(Agent a)
+    {
+        if (a.Bird == null) a.BackAt = Mathf.Min(a.BackAt, a.OutAt + outSeconds);
     }
 
     byte Place(Agent a) => (byte)(a == null ? NobodyIndex : agents.IndexOf(a));

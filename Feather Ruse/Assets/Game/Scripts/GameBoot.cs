@@ -11,7 +11,11 @@ public class GameBoot : MonoBehaviour
 
     [SerializeField] MapCatalog catalog;
     [SerializeField] MatchManager matchPrefab;
-    [SerializeField] GameObject titleCamera, playCamera;
+    [SerializeField] GameObject titleCamera, playCamera, titleBird;
+
+    // The home screen's view: the bird right of the words, the length of the roof behind it.
+    static readonly Vector3 stage = new(2.5f, 0f, 7f);
+    const float stageYaw = 187f;
 
     int loadedMap = -1;
     bool loading, started;
@@ -84,11 +88,12 @@ public class GameBoot : MonoBehaviour
         bool playing = PlayerAgent.Local != null && PlayerAgent.Local.Joined;
         if (titleCamera.activeSelf == playing) titleCamera.SetActive(!playing);
         if (playCamera.activeSelf != playing) playCamera.SetActive(playing);
-        if (playing || MapRoot.Current == null) return;
-        Vector3 focus = MapRoot.Current.titleFocus.position;
-        Quaternion turn = Quaternion.Euler(0f, 24f * Mathf.Sin(Time.time * 0.06f), 0f);
-        titleCamera.transform.position = focus + turn * MapRoot.Current.titleFocus.forward * -14f + Vector3.up * 0.6f;
-        titleCamera.transform.LookAt(focus + Vector3.up * 0.4f);
-        titleCamera.transform.Rotate(0f, -9f, 0f, Space.World); // keep the view clear of the menu panel
+        bool showBird = !playing && MapRoot.Current != null;
+        if (titleBird.activeSelf != showBird) titleBird.SetActive(showBird);
+        if (!showBird) return;
+        Quaternion turn = Quaternion.Euler(0f, stageYaw + 5f * Mathf.Sin(Time.time * 0.25f), 0f);
+        titleBird.transform.SetPositionAndRotation(stage, Quaternion.Euler(0f, stageYaw - 146f, 0f));
+        titleCamera.transform.position = stage + turn * new Vector3(-0.62f, 0.72f, -2.1f);
+        titleCamera.transform.rotation = turn * Quaternion.Euler(4f, 0f, 0f);
     }
 }

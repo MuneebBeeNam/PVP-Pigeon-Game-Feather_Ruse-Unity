@@ -137,6 +137,7 @@ public class Combat : NetworkBehaviour
 
     static void Show(Bird shooter, Weapon w, Shot shot)
     {
+        Replay.SawShot(shooter, w, shot);
         shooter.ShowFired(w, shot.End);
         if (shot.Victim != null) Effects.Puff(shot.End);
         else if (shot.Stopped) Effects.Impact(shot.End, (shooter.GunPoint - shot.End).normalized);
@@ -177,7 +178,7 @@ public class Combat : NetworkBehaviour
         Scare(shot.End, 3.5f);
         Scare(from, 3f);
         if (shot.Victim != null)
-            Hurt(shot.Victim, Weapons.DamageAt(w, Vector3.Distance(from, shot.End)), by, w, from, Vector3.zero);
+            Hurt(shot.Victim, Weapons.DamageAt(w, Vector3.Distance(from, shot.End)), by, shooter, w, from, Vector3.zero);
     }
 
     // A shot in eight bytes: who, which gun, where it ended, and what it hit.
@@ -215,6 +216,7 @@ public class Combat : NetworkBehaviour
 
     void Launch(Bird shooter, Vector3 from, Vector3 direction)
     {
+        Replay.SawRocket(shooter, from, direction);
         shooter.ShowFired(Weapon.Rocket, from + direction);
         rockets.Add(new Flying { Shooter = shooter, At = from, Direction = direction, View = Effects.NewRocket(from, direction) });
     }
@@ -249,7 +251,7 @@ public class Combat : NetworkBehaviour
                 float step = Weapons.RocketSpeed * dt;
                 Shot shot = Trace(r.At, r.Direction, step, r.Shooter, 0.15f);
                 r.At = shot.End;
-                if (r.View != null) { r.View.transform.position = r.At; Effects.Trail(r.At - r.Direction * 0.3f, dt); }
+                if (r.View != null) { r.View.SetActive(!Replay.Playing); r.View.transform.position = r.At; Effects.Trail(r.At - r.Direction * 0.3f, dt); }
                 if (shot.Stopped && IsServer) { rockets.RemoveAt(i); ServerExplode(r, shot.Victim); continue; }
                 if (shot.Stopped) { r.Waiting = true; r.Age = 0f; if (r.View != null) r.View.SetActive(false); }
             }
@@ -275,7 +277,7 @@ public class Combat : NetworkBehaviour
             float damage = Mathf.Lerp(Weapons.BlastEdge, Weapons.Of(Weapon.Rocket).Damage, near) + (b == direct ? 10f : 0f);
             if (b == r.Shooter) damage *= 0.45f;
             bool ordinary = match.AgentOf(b) == null;
-            Hurt(b, damage, r.By, Weapon.Rocket, r.At, way.normalized * (7f * near) + Vector3.up * (2f + 4f * near), ordinary && charged);
+            Hurt(b, damage, r.By, r.Shooter, Weapon.Rocket, r.At, way.normalized * (7f * near) + Vector3.up * (2f + 4f * near), ordinary && charged);
             charged |= ordinary && b.Out.Value;
         }
         Scare(r.At, 9f);
@@ -292,13 +294,14 @@ public class Combat : NetworkBehaviour
     static void Boom(Flying r, Vector3 at)
     {
         if (r?.View != null) Destroy(r.View);
+        Replay.SawBlast(at);
         Effects.Explode(at);
-        if (PlayerControls.Instance != null) PlayerControls.Instance.Shake(at, 0.7f, 22f);
+        if (!Replay.Muted && PlayerControls.Instance != null) PlayerControls.Instance.Shake(at, 0.7f, 22f);
     }
 
     // ------------------------------------------------------------ damage, on the host
 
-    void Hurt(Bird victim, float damage, Agent by, Weapon w, Vector3 from, Vector3 push, bool free = false)
+    void Hurt(Bird victim, float damage, Agent by, Bird shooter, Weapon w, Vector3 from, Vector3 push, bool free = false)
     {
         if (victim.Out.Value || match.State.Value == MatchState.Ended) return;
         victim.Health -= damage;
@@ -314,7 +317,7 @@ public class Combat : NetworkBehaviour
         else (victim.Brain as TravellingBrain)?.OnHurt(victim, from, by?.Bird);
         if (by?.Player != null && by.Bird != victim)
             by.Player.ConfirmRpc(!down ? HitKind.Hit : owner != null ? HitKind.Knockout : HitKind.Ordinary);
-        if (down) match.ServerKnockOut(victim, owner, by, w, free);
+        if (down) match.ServerKnockOut(victim, owner, by, shooter, w, free);
     }
 
     /// <summary>Ordinary pigeons near a shot take off, as real ones would.</summary>

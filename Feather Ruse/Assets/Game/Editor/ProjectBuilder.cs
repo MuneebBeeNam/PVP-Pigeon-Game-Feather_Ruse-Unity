@@ -105,12 +105,52 @@ public static class ProjectBuilder
         PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
         PlayerSettings.Android.forceInternetPermission = true;
 
+        SetAppIcon();
+
         var mobile = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>("Assets/Settings/Mobile_RPAsset.asset");
         mobile.supportsHDR = true;
-        mobile.renderScale = 0.85f;
+        mobile.renderScale = 1f; // Sharpness lowers the whole screen instead, which costs phones much less
         mobile.shadowDistance = 28f;
         mobile.msaaSampleCount = 2;
         EditorUtility.SetDirty(mobile);
+    }
+
+    /// <summary>The launcher icon and the picture on the start screen, both drawn by icons.py in Blender.</summary>
+    static void SetAppIcon()
+    {
+        Texture2D Picture(string name)
+        {
+            string path = "Assets/Art/App/" + name + ".png";
+            if (AssetImporter.GetAtPath(path) is not TextureImporter t) throw new FileNotFoundException("Missing Blender picture " + path);
+            if (t.textureCompression != TextureImporterCompression.Uncompressed)
+            {
+                t.textureType = TextureImporterType.Sprite;
+                t.spriteImportMode = SpriteImportMode.Single;
+                t.alphaIsTransparency = true;
+                t.mipmapEnabled = false;
+                t.maxTextureSize = 512;
+                t.textureCompression = TextureImporterCompression.Uncompressed;
+                t.SaveAndReimport();
+            }
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+        }
+        Texture2D back = Picture("AppBack"), front = Picture("AppFront"), square = Picture("AppIcon"), round = Picture("AppIconRound"), mono = Picture("AppMono");
+        var android = UnityEditor.Build.NamedBuildTarget.Android;
+        PlayerSettings.SetIcons(UnityEditor.Build.NamedBuildTarget.Unknown, new[] { square }, IconKind.Any);
+        foreach (PlatformIconKind kind in PlayerSettings.GetSupportedIconKinds(android))
+        {
+            PlatformIcon[] sizes = PlayerSettings.GetPlatformIcons(android, kind);
+            foreach (PlatformIcon icon in sizes)
+            {
+                if (icon.maxLayerCount >= 3) icon.SetTextures(back, front, mono);
+                else if (icon.maxLayerCount == 2) icon.SetTextures(back, front);
+                else icon.SetTexture(kind.ToString().Contains("Round") ? round : square);
+            }
+            PlayerSettings.SetPlatformIcons(android, kind, sizes);
+        }
+        var logo = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Art/App/AppIconRound.png");
+        PlayerSettings.SplashScreen.logos = new[] { PlayerSettings.SplashScreenLogo.Create(2.5f, logo) };
+        PlayerSettings.SplashScreen.backgroundColor = Palette.Ink;
     }
 
     // ------------------------------------------------------------ materials and input
@@ -141,18 +181,27 @@ public static class ProjectBuilder
         return m;
     }
 
-    /// <summary>One Unity material per Blender material. Only metal and glass pay for the full lighting model.</summary>
+    /// <summary>One Unity material per Blender material. Maps use their own cheap shader, because their light is baked.</summary>
     static Dictionary<string, Material> Materials(Sheet sheet, string folder)
     {
         var all = new Dictionary<string, Material>();
         foreach (Spec s in sheet.materials)
         {
             bool shiny = s.metal > 0.15f;
-            all[s.name] = Mat(folder + "_" + s.name, shiny ? "Universal Render Pipeline/Lit" : "Universal Render Pipeline/Simple Lit", m =>
+            bool still = folder != "Birds";
+            all[s.name] = Mat(folder + "_" + s.name, still ? "Feather Ruse/Rooftop" : shiny ? "Universal Render Pipeline/Lit" : "Universal Render Pipeline/Simple Lit", m =>
             {
                 m.SetTexture("_BaseMap", s.texture == "" ? null : Tex(s.texture, folder));
                 m.SetColor("_BaseColor", s.color == "" ? Color.white : Hex(s.color));
-                if (shiny) { m.SetFloat("_Metallic", s.metal); m.SetFloat("_Smoothness", s.smooth); }
+                if (still)
+                {
+                    m.shaderKeywords = null;
+                    m.SetFloat("_Reflective", shiny ? 1f : 0f);
+                    if (shiny) m.EnableKeyword("_REFLECTIVE");
+                    m.SetFloat("_Metallic", s.metal);
+                    m.SetFloat("_Smoothness", s.smooth);
+                }
+                else if (shiny) { m.SetFloat("_Metallic", s.metal); m.SetFloat("_Smoothness", s.smooth); }
                 else { m.SetFloat("_SpecularHighlights", 0f); m.SetColor("_SpecColor", Color.black); m.DisableKeyword("_SPECULAR_COLOR"); }
                 if (s.glow <= 0f) { m.DisableKeyword("_EMISSION"); return; }
                 m.EnableKeyword("_EMISSION");
@@ -393,6 +442,19 @@ public static class ProjectBuilder
         go.AddComponent<FlockSync>();
         Set(go.AddComponent<Combat>(), ("padPrefab", BuildPad().GetComponent<WeaponPad>()));
         return SavePrefab(go, "Match");
+    }
+
+    /// <summary>The same pigeon without anything to do with matches, for the home screen.</summary>
+    static GameObject BuildTitleBird(GameObject bird)
+    {
+        GameObject go = Object.Instantiate(bird);
+        go.name = "TitleBird";
+        Object.DestroyImmediate(go.GetComponent<Bird>());
+        Object.DestroyImmediate(go.GetComponent<NetworkObject>());
+        Object.DestroyImmediate(go.GetComponent<CharacterController>());
+        Set(go.AddComponent<TitleBird>(), ("visual", go.GetComponent<BirdVisual>()));
+        go.SetActive(false);
+        return go;
     }
 
     static GameObject BuildPlayer()
@@ -723,7 +785,7 @@ public static class ProjectBuilder
 
         Transform target = new GameObject("CameraTarget").transform;
         var title = new GameObject("TitleCamera").AddComponent<CinemachineCamera>();
-        title.Lens.FieldOfView = 52f;
+        title.Lens.FieldOfView = 42f;
         title.Lens.FarClipPlane = 420f;
         var play = new GameObject("PlayCamera").AddComponent<CinemachineCamera>();
         play.Follow = target;
@@ -752,9 +814,14 @@ public static class ProjectBuilder
         catalog.maps = Themes.Select(t => new MapCatalog.Map { displayName = t.Title, sceneName = "Rooftop" + t.Name }).ToArray();
         EditorUtility.SetDirty(catalog);
         Set(new GameObject("Game").AddComponent<GameBoot>(), ("catalog", catalog), ("matchPrefab", match.GetComponent<MatchManager>()),
-            ("titleCamera", title.gameObject), ("playCamera", play.gameObject));
-        Object[] icons = new[] { "Pistol", "RocketLauncher", "Sniper" }.Select(n => (Object)AssetDatabase.LoadAssetAtPath<Sprite>(Art + "Birds/Icon" + n + ".png")).ToArray();
-        Set(new GameObject("UI").AddComponent<GameUI>(), ("gunIcons", icons));
+            ("titleCamera", title.gameObject), ("playCamera", play.gameObject), ("titleBird", BuildTitleBird(networkPrefabs[0])));
+        Object[] Icons(params string[] names) => names.Select(n => (Object)AssetDatabase.LoadAssetAtPath<Sprite>(Art + "Birds/Icon" + n + ".png")
+            ?? throw new FileNotFoundException("Missing Blender icon " + n)).ToArray();
+        Set(new GameObject("UI").AddComponent<GameUI>(), ("gunIcons", Icons("Pistol", "RocketLauncher", "Sniper")),
+            ("icons", Icons("Hide", "Peck", "Flap", "Fire", "Reload", "Zoom", "Menu", "Skip", "Settings", "Tick")),
+            ("privacyPolicy", AssetDatabase.LoadAssetAtPath<TextAsset>("Assets/Legal/Privacy Policy.txt")), ("terms", AssetDatabase.LoadAssetAtPath<TextAsset>("Assets/Legal/Terms and Conditions.txt")));
+        new GameObject("Replay").AddComponent<Replay>();
+        new GameObject("Sharpness").AddComponent<Sharpness>();
         EditorSceneManager.SaveScene(scene, CoreScene);
     }
 }

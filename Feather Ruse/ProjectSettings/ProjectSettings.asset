@@ -17,7 +17,7 @@ PlayerSettings:
   productName: Feather Ruse
   defaultCursor: {fileID: 0}
   cursorHotspot: {x: 0, y: 0}
-  m_SplashScreenBackgroundColor: {r: 0.13725491, g: 0.12156863, b: 0.1254902, a: 1}
+  m_SplashScreenBackgroundColor: {r: 0.07058824, g: 0.08627451, b: 0.105882354, a: 1}
   m_ShowUnitySplashScreen: 1
   m_ShowUnitySplashLogo: 1
   m_SplashScreenOverlayOpacity: 1
@@ -40,7 +40,9 @@ PlayerSettings:
     y: 0
     width: 1
     height: 1
-  m_SplashScreenLogos: []
+  m_SplashScreenLogos:
+  - logo: {fileID: 21300000, guid: 71e5149629820d14290b8dd46e54d45e, type: 3}
+    duration: 2.5
   m_VirtualRealitySplashScreen: {fileID: 0}
   defaultScreenWidth: 1024
   defaultScreenHeight: 768
@@ -107,7 +109,7 @@ PlayerSettings:
   audioSpatialExperience: 0
   deferSystemGesturesMode: 0
   hideHomeButton: 0
-  submitAnalytics: 1
+  submitAnalytics: 0
   usePlayerLog: 1
   dedicatedServerOptimizations: 1
   bakeCollisionMeshes: 0
@@ -318,7 +320,14 @@ PlayerSettings:
   androidAdaptiveIconVectorDrawableMonochrome: {fileID: 0}
   androidAdaptiveBannerVectorDrawableBackground: {fileID: 0}
   androidAdaptiveBannerVectorDrawableForeground: {fileID: 0}
-  m_BuildTargetIcons: []
+  m_BuildTargetIcons:
+  - m_BuildTarget: 
+    m_Icons:
+    - serializedVersion: 2
+      m_Icon: {fileID: 2800000, guid: 83fc96527b8fca44282e114518a1840e, type: 3}
+      m_Width: 128
+      m_Height: 128
+      m_Kind: 0
   m_BuildTargetPlatformIcons:
   - m_BuildTarget: iPhone
     m_Icons:
@@ -420,116 +429,144 @@ PlayerSettings:
   - m_BuildTarget: Android
     m_Icons:
     - m_Textures: []
+      m_Width: 192
+      m_Height: 192
+      m_Kind: 1
+      m_SubKind: 
+    - m_Textures: []
+      m_Width: 144
+      m_Height: 144
+      m_Kind: 1
+      m_SubKind: 
+    - m_Textures: []
+      m_Width: 96
+      m_Height: 96
+      m_Kind: 1
+      m_SubKind: 
+    - m_Textures: []
+      m_Width: 72
+      m_Height: 72
+      m_Kind: 1
+      m_SubKind: 
+    - m_Textures: []
+      m_Width: 48
+      m_Height: 48
+      m_Kind: 1
+      m_SubKind: 
+    - m_Textures: []
+      m_Width: 36
+      m_Height: 36
+      m_Kind: 1
+      m_SubKind: 
+    - m_Textures: []
+      m_Width: 192
+      m_Height: 192
+      m_Kind: 0
+      m_SubKind: 
+    - m_Textures: []
+      m_Width: 144
+      m_Height: 144
+      m_Kind: 0
+      m_SubKind: 
+    - m_Textures: []
+      m_Width: 96
+      m_Height: 96
+      m_Kind: 0
+      m_SubKind: 
+    - m_Textures: []
+      m_Width: 72
+      m_Height: 72
+      m_Kind: 0
+      m_SubKind: 
+    - m_Textures: []
+      m_Width: 48
+      m_Height: 48
+      m_Kind: 0
+      m_SubKind: 
+    - m_Textures: []
+      m_Width: 36
+      m_Height: 36
+      m_Kind: 0
+      m_SubKind: 
+    - m_Textures:
+      - {fileID: 2800000, guid: 44d475c0ef437a443a462cdc50fb2b19, type: 3}
+      - {fileID: 2800000, guid: e9fe7516e81c2844f8bcd543cd05520c, type: 3}
+      - {fileID: 2800000, guid: 266e4162a06c77e40a0c56a99a63cf85, type: 3}
       m_Width: 432
       m_Height: 432
       m_Kind: 2
       m_SubKind: 
-    - m_Textures: []
+    - m_Textures:
+      - {fileID: 2800000, guid: 44d475c0ef437a443a462cdc50fb2b19, type: 3}
+      - {fileID: 2800000, guid: e9fe7516e81c2844f8bcd543cd05520c, type: 3}
+      - {fileID: 2800000, guid: 266e4162a06c77e40a0c56a99a63cf85, type: 3}
       m_Width: 324
       m_Height: 324
       m_Kind: 2
       m_SubKind: 
-    - m_Textures: []
+    - m_Textures:
+      - {fileID: 2800000, guid: 44d475c0ef437a443a462cdc50fb2b19, type: 3}
+      - {fileID: 2800000, guid: e9fe7516e81c2844f8bcd543cd05520c, type: 3}
+      - {fileID: 2800000, guid: 266e4162a06c77e40a0c56a99a63cf85, type: 3}
       m_Width: 216
       m_Height: 216
       m_Kind: 2
       m_SubKind: 
-    - m_Textures: []
+    - m_Textures:
+      - {fileID: 2800000, guid: 44d475c0ef437a443a462cdc50fb2b19, type: 3}
+      - {fileID: 2800000, guid: e9fe7516e81c2844f8bcd543cd05520c, type: 3}
+      - {fileID: 2800000, guid: 266e4162a06c77e40a0c56a99a63cf85, type: 3}
       m_Width: 162
       m_Height: 162
       m_Kind: 2
       m_SubKind: 
-    - m_Textures: []
+    - m_Textures:
+      - {fileID: 2800000, guid: 44d475c0ef437a443a462cdc50fb2b19, type: 3}
+      - {fileID: 2800000, guid: e9fe7516e81c2844f8bcd543cd05520c, type: 3}
+      - {fileID: 2800000, guid: 266e4162a06c77e40a0c56a99a63cf85, type: 3}
       m_Width: 108
       m_Height: 108
       m_Kind: 2
       m_SubKind: 
-    - m_Textures: []
+    - m_Textures:
+      - {fileID: 2800000, guid: 44d475c0ef437a443a462cdc50fb2b19, type: 3}
+      - {fileID: 2800000, guid: e9fe7516e81c2844f8bcd543cd05520c, type: 3}
+      - {fileID: 2800000, guid: 266e4162a06c77e40a0c56a99a63cf85, type: 3}
       m_Width: 81
       m_Height: 81
       m_Kind: 2
       m_SubKind: 
-    - m_Textures: []
-      m_Width: 192
-      m_Height: 192
-      m_Kind: 1
-      m_SubKind: 
-    - m_Textures: []
-      m_Width: 144
-      m_Height: 144
-      m_Kind: 1
-      m_SubKind: 
-    - m_Textures: []
-      m_Width: 96
-      m_Height: 96
-      m_Kind: 1
-      m_SubKind: 
-    - m_Textures: []
-      m_Width: 72
-      m_Height: 72
-      m_Kind: 1
-      m_SubKind: 
-    - m_Textures: []
-      m_Width: 48
-      m_Height: 48
-      m_Kind: 1
-      m_SubKind: 
-    - m_Textures: []
-      m_Width: 36
-      m_Height: 36
-      m_Kind: 1
-      m_SubKind: 
-    - m_Textures: []
-      m_Width: 192
-      m_Height: 192
-      m_Kind: 0
-      m_SubKind: 
-    - m_Textures: []
-      m_Width: 144
-      m_Height: 144
-      m_Kind: 0
-      m_SubKind: 
-    - m_Textures: []
-      m_Width: 96
-      m_Height: 96
-      m_Kind: 0
-      m_SubKind: 
-    - m_Textures: []
-      m_Width: 72
-      m_Height: 72
-      m_Kind: 0
-      m_SubKind: 
-    - m_Textures: []
-      m_Width: 48
-      m_Height: 48
-      m_Kind: 0
-      m_SubKind: 
-    - m_Textures: []
-      m_Width: 36
-      m_Height: 36
-      m_Kind: 0
-      m_SubKind: 
-    - m_Textures: []
+    - m_Textures:
+      - {fileID: 2800000, guid: 44d475c0ef437a443a462cdc50fb2b19, type: 3}
+      - {fileID: 2800000, guid: e9fe7516e81c2844f8bcd543cd05520c, type: 3}
       m_Width: 640
       m_Height: 360
       m_Kind: 3
       m_SubKind: 
-    - m_Textures: []
+    - m_Textures:
+      - {fileID: 2800000, guid: 44d475c0ef437a443a462cdc50fb2b19, type: 3}
+      - {fileID: 2800000, guid: e9fe7516e81c2844f8bcd543cd05520c, type: 3}
       m_Width: 480
       m_Height: 270
       m_Kind: 3
       m_SubKind: 
-    - m_Textures: []
+    - m_Textures:
+      - {fileID: 2800000, guid: 44d475c0ef437a443a462cdc50fb2b19, type: 3}
+      - {fileID: 2800000, guid: e9fe7516e81c2844f8bcd543cd05520c, type: 3}
       m_Width: 320
       m_Height: 180
       m_Kind: 3
       m_SubKind: 
-    - m_Textures: []
+    - m_Textures:
+      - {fileID: 2800000, guid: 44d475c0ef437a443a462cdc50fb2b19, type: 3}
+      - {fileID: 2800000, guid: e9fe7516e81c2844f8bcd543cd05520c, type: 3}
       m_Width: 240
       m_Height: 135
       m_Kind: 3
       m_SubKind: 
-    - m_Textures: []
+    - m_Textures:
+      - {fileID: 2800000, guid: 44d475c0ef437a443a462cdc50fb2b19, type: 3}
+      - {fileID: 2800000, guid: e9fe7516e81c2844f8bcd543cd05520c, type: 3}
       m_Width: 160
       m_Height: 90
       m_Kind: 3

@@ -36,6 +36,8 @@ public class PlayerControls : MonoBehaviour
     bool triggerWas, zoomKeyWas;
     Bird following;
     Weapon heldWas;
+    bool wasReplay;
+    float eyeYaw, eyePitch;
 
     void Awake()
     {
@@ -115,6 +117,9 @@ public class PlayerControls : MonoBehaviour
         Look(look.ReadValue<Vector2>() * (900f * Time.unscaledDeltaTime));
         if (mouse) Look(Mouse.current.delta.ReadValue() * 0.6f);
 
+        kick = Mathf.Lerp(kick, 0f, 1f - Mathf.Exp(-9f * Time.deltaTime));
+        shake = Mathf.MoveTowards(shake, 0f, Time.deltaTime * 1.6f);
+
         Bird mine = Mine;
         if (mine != following && following != null) following.Unseen = false;
         if (mine == null) { Zoomed = Scoped = triggerWas = false; following = null; return; }
@@ -123,7 +128,8 @@ public class PlayerControls : MonoBehaviour
             following = mine;
             heldWas = Weapon.None;
             yaw = mine.transform.eulerAngles.y;
-            cameraTarget.position = Focus(mine);
+            cameraTarget.position = Focus(mine.transform.position);
+            playCamera.PreviousStateIsValid = false; // cut, don't glide
         }
         bool free = !GameUI.MenuOpen;
         if (free) Hands(mine, playing, mouse);
@@ -138,8 +144,6 @@ public class PlayerControls : MonoBehaviour
             Yaw = yaw,
             Pitch = -pitch,
         };
-        kick = Mathf.Lerp(kick, 0f, 1f - Mathf.Exp(-9f * Time.deltaTime));
-        shake = Mathf.MoveTowards(shake, 0f, Time.deltaTime * 1.6f);
     }
 
     /// <summary>On a computer the mouse aims once the match is on. Escape opens the menu and lets go of it.</summary>
@@ -215,32 +219,47 @@ public class PlayerControls : MonoBehaviour
         }
     }
 
-    static Vector3 Focus(Bird bird) => bird.transform.position + Vector3.up * 0.95f;
+    static Vector3 Focus(Vector3 bird) => bird + Vector3.up * 0.95f;
+
+    /// <summary>The view of whoever knocked the player out. Returns true while looking through their scope.</summary>
+    bool WatchReplay(float dt)
+    {
+        BirdLook eye = Replay.Killer;
+        bool aims = eye.Motion.Aiming, cut = !wasReplay;
+        float ease = cut ? 1f : 1f - Mathf.Exp(-(aims ? 20f : 5f) * dt);
+        eyeYaw = Mathf.LerpAngle(eyeYaw, eye.Yaw, ease);
+        eyePitch = Mathf.Lerp(eyePitch, aims ? -eye.Motion.Pitch : 10f, ease);
+        cameraTarget.position = cut || Replay.Scoped ? Focus(eye.Position) : Vector3.Lerp(cameraTarget.position, Focus(eye.Position), 1f - Mathf.Exp(-16f * dt));
+        if (cut) playCamera.PreviousStateIsValid = false;
+        return Replay.Scoped;
+    }
 
     void LateUpdate()
     {
         float dt = Time.deltaTime;
-        bool scoped = Scoped && following != null;
-        if (following != null)
+        bool scoped = Scoped && following != null, replay = Replay.Playing;
+        if (replay) scoped = WatchReplay(dt);
+        else if (following != null)
         {
             following.Unseen = scoped;
             // Quick sideways so aiming stays true, softer up and down so landings don't jolt.
-            Vector3 at = Focus(following), now = cameraTarget.position;
+            Vector3 at = Focus(following.transform.position), now = cameraTarget.position;
             Vector3 next = Vector3.Lerp(now, at, 1f - Mathf.Exp(-22f * dt));
             next.y = Mathf.Lerp(now.y, at.y, 1f - Mathf.Exp(-13f * dt));
             cameraTarget.position = scoped ? at : next;
         }
-        float sway = scoped && following.Motion.Mode == BirdMode.Air ? 0.45f : scoped ? 0.12f : 0f;
+        float sway = scoped && !replay && following.Motion.Mode == BirdMode.Air ? 0.45f : scoped ? 0.12f : 0f;
         float t = Time.time;
         Vector2 wobble = new Vector2(Mathf.PerlinNoise(t * 24f, 3f) - 0.5f, Mathf.PerlinNoise(7f, t * 24f) - 0.5f) * (shake * 7f)
             + new Vector2(Mathf.Sin(t * 1.1f), Mathf.Sin(t * 1.7f + 1f)) * sway;
-        cameraTarget.rotation = Quaternion.Euler(pitch - kick + wobble.y, yaw + wobble.x, 0f);
+        cameraTarget.rotation = replay ? Quaternion.Euler(eyePitch + wobble.y, eyeYaw + wobble.x, 0f) : Quaternion.Euler(pitch - kick + wobble.y, yaw + wobble.x, 0f);
+        wasReplay = replay;
 
         follow.CameraDistance = scoped ? 0f : Mathf.Lerp(follow.CameraDistance, Zoomed ? distance * 0.62f : distance, 1f - Mathf.Exp(-14f * dt));
         follow.ShoulderOffset = scoped ? Vector3.zero : shoulder;
         follow.VerticalArmLength = scoped ? 0f : arm;
         follow.Damping = scoped ? Vector3.zero : damping;
-        float view = Zoomed && following != null ? Weapons.Of(Gear.Held).ZoomView : View;
+        float view = replay ? scoped ? Weapons.Of(Weapon.Sniper).ZoomView : View : Zoomed && following != null ? Weapons.Of(Gear.Held).ZoomView : View;
         playCamera.Lens.FieldOfView = Mathf.Lerp(playCamera.Lens.FieldOfView, view, 1f - Mathf.Exp((scoped ? -30f : -14f) * dt));
     }
 }

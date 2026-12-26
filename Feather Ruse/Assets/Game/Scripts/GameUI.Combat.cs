@@ -3,34 +3,27 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-/// <summary>The shooting half of the HUD: crosshair, scope, guns, health, hits, knockouts, and the practice panel.</summary>
+/// <summary>The shooting half of the HUD: crosshair, scope, guns, health, hits, knockouts and the replay.</summary>
 public partial class GameUI
 {
     class Slot { public Image back, icon; public TMP_Text count; public Button button; }
     class FeedRow { public GameObject row; public TMP_Text winner, loser; public Image gun; public float until; }
 
     static readonly Color energyColor = Color.Lerp(Palette.Steel, Palette.Text, 0.45f);
-    static readonly string[] levelNotes =
-    {
-        "Slow to notice you, and they miss a lot.",
-        "They dodge, hide and shoot back.",
-        "Quick, accurate and sneaky. Good luck.",
-    };
-
     readonly Slot[] slots = new Slot[4];
     readonly Image[] cross = new Image[4], marks = new Image[4], hurtArcs = new Image[4];
     readonly Vector3[] hurtFrom = new Vector3[4];
     readonly float[] hurtUntil = new float[4];
     readonly List<FeedRow> feed = new();
-    readonly List<Image> levelButtons = new();
-    GameObject practice, scope, crosshair, down;
-    Image health, energy, reloadRing, redEdge, zoomButton;
-    TMP_Text healthText, disguise, downTitle, downCount, levelNote;
+    GameObject scope, crosshair, down;
+    Image health, energy, reloadRing, redEdge, wingRing;
+    HoldButton zoomButton;
+    TMP_Text healthText, disguise, downTitle, downCount;
     GameObject peckButton, reloadButton, zoomObject;
     int nextArc;
     float markUntil, backAt, redness;
     bool wasDown;
-    string downBy;
+    string downBy, downByName;
 
     // ------------------------------------------------------------ what happens in a fight
 
@@ -82,6 +75,7 @@ public partial class GameUI
         ulong me = PlayerAgent.Local != null ? PlayerAgent.Local.OwnerClientId : ulong.MaxValue;
         bool Me(int place) => match != null && place < match.Scores.Count && match.Scores[place].Id == me;
         if (Me(loser)) downBy = by == null ? "Caught by your own blast" : "Knocked out by " + by;
+        if (Me(loser)) downByName = by;
         if (Me(winner) && who != null) Toast("You got " + who);
 
         // Newest at the top; the oldest row is reused.
@@ -103,7 +97,8 @@ public partial class GameUI
         for (int i = 0; i < hurtUntil.Length; i++) hurtUntil[i] = 0f;
         redness = markUntil = 0f;
         wasDown = false;
-        downBy = null;
+        downBy = downByName = null;
+        Replay.Stop();
         scope.SetActive(false);
         redEdge.enabled = false;
     }
@@ -113,13 +108,17 @@ public partial class GameUI
         PlayerControls controls = PlayerControls.Instance;
         Arsenal gear = me.Gear;
         bool alive = me.Bird != null, armed = alive && gear.Held != Weapon.None, scoped = alive && controls.Scoped;
+        ShowReplay(me);
+        // During a replay the crosshair and scope belong to the attacker.
+        bool watching = Replay.Playing, sights = watching ? Replay.Killer.Motion.Aiming && !Replay.Scoped : armed && !scoped, lens = watching ? Replay.Scoped : scoped;
         WeaponSpec spec = Weapons.Of(gear.Held);
 
         float hp = alive ? me.Health / Weapons.MaxHealth : 0f;
         health.fillAmount = hp;
         health.color = hp < 0.35f ? Palette.Rust : Palette.Text;
         healthText.text = alive ? Mathf.CeilToInt(me.Health).ToString() : "";
-        energy.fillAmount = alive ? me.Bird.Energy : 0f;
+        energy.fillAmount = wingRing.fillAmount = alive ? me.Bird.Energy : 0f;
+        wingRing.color = energy.fillAmount < 0.25f ? Palette.Rust : Palette.Amber;
         disguise.text = !alive ? "" : armed ? "Gun out: others can spot you" : "Hidden: you look like any pigeon";
         disguise.color = armed ? Palette.Amber : Palette.Text;
 
@@ -127,7 +126,8 @@ public partial class GameUI
         {
             var w = (Weapon)i;
             bool has = gear.Has(w), chosen = alive && gear.Held == w;
-            slots[i].back.color = chosen ? Palette.Amber : Palette.Ink.Alpha(has ? 0.7f : 0.4f);
+            slots[i].back.sprite = chosen ? plateOn : plate;
+            slots[i].back.color = Color.white.Alpha(has ? 1f : 0.55f);
             slots[i].icon.color = chosen ? Palette.Ink : Palette.Text.Alpha(has ? 1f : 0.3f);
             slots[i].count.color = chosen ? Palette.Ink : Palette.Text.Alpha(has ? 1f : 0.3f);
             slots[i].button.interactable = has;
@@ -136,8 +136,8 @@ public partial class GameUI
         }
 
         // Crosshair: opens up with the gun's spread and with each shot.
-        if (crosshair.activeSelf != (armed && !scoped)) crosshair.SetActive(armed && !scoped);
-        if (scope.activeSelf != scoped) scope.SetActive(scoped);
+        if (crosshair.activeSelf != sights) crosshair.SetActive(sights);
+        if (scope.activeSelf != lens) scope.SetActive(lens);
         float gap = 14f + (controls.Zoomed ? spec.ZoomSpread : spec.Spread) * 14f + controls.Kick * 9f;
         for (int i = 0; i < 4; i++) cross[i].rectTransform.anchoredPosition = Quaternion.Euler(0f, 0f, i * 90f) * Vector3.up * gap;
         reloadRing.enabled = armed && gear.Reloading;
@@ -171,21 +171,21 @@ public partial class GameUI
             if (r.row.activeSelf != show) r.row.SetActive(show);
         }
 
-        bool isDown = !alive && state != MatchState.Ended;
-        if (isDown && !wasDown) backAt = Time.time + match.outSeconds;
-        wasDown = isDown;
+        bool isDown = !alive && state != MatchState.Ended && !watching;
+        if (!alive && !wasDown) backAt = Time.time + match.outSeconds;
+        wasDown = !alive;
         if (down.activeSelf != isDown) down.SetActive(isDown);
         if (isDown)
         {
             downTitle.text = downBy ?? "Knocked out";
-            downCount.text = $"You'll be a different pigeon in {Mathf.Max(1, Mathf.CeilToInt(backAt - Time.time))}";
+            downCount.text = Replay.Coming ? "Here is how they saw it" : $"You'll be a different pigeon in {Mathf.Max(1, Mathf.CeilToInt(backAt - Time.time))}";
         }
 
         if (!TouchControls) return;
         if (peckButton.activeSelf == armed) peckButton.SetActive(!armed);
         if (reloadButton.activeSelf != armed) reloadButton.SetActive(armed);
         if (zoomObject.activeSelf != armed) zoomObject.SetActive(armed);
-        zoomButton.color = (controls.Zoomed ? Palette.Amber : Palette.Slate).Alpha(0.88f);
+        zoomButton.On = controls.Zoomed;
     }
 
     // ------------------------------------------------------------ construction
@@ -236,7 +236,7 @@ public partial class GameUI
         scope.SetActive(false);
     }
 
-    void BuildCombat(RectTransform t)
+    void BuildCombat(RectTransform t, RectTransform live)
     {
         var middle = new Vector2(0.5f, 0.5f);
         var bottom = new Vector2(0.5f, 0f);
@@ -281,7 +281,7 @@ public partial class GameUI
         }
 
         // Health above wing energy.
-        RectTransform bars = Panel(t, bottom, new Vector2(0, 32), new Vector2(560, 48), Palette.Ink.Alpha(0.6f));
+        RectTransform bars = Panel(live, bottom, new Vector2(0, 32), new Vector2(560, 48), Palette.Ink.Alpha(0.6f));
         health = Bar(bars, new Vector2(30, 8), new Vector2(480, 16));
         healthText = Label(bars, "", 26, Palette.Text, new Vector2(-244, 0), new Vector2(60, 36), FontStyles.Bold);
         energy = Bar(bars, new Vector2(30, -11), new Vector2(480, 8));
@@ -290,23 +290,23 @@ public partial class GameUI
         for (int i = 0; i < slots.Length; i++)
         {
             var w = (Weapon)i;
-            Image back = Picture(t, "Slot " + w, rounded, Palette.Ink.Alpha(0.7f), true);
+            Image back = Picture(live, "Slot " + w, plate, Color.white, true);
             back.type = Image.Type.Sliced;
-            Place(back.rectTransform, bottom, new Vector2(-213 + i * 142, 103), new Vector2(134, 78));
+            Place(back.rectTransform, bottom, new Vector2(-222 + i * 148, 108), new Vector2(140, 88));
             var s = new Slot { back = back, button = back.gameObject.AddComponent<Button>() };
             s.button.transition = Selectable.Transition.None;
             s.button.onClick.AddListener(() => PlayerControls.Instance.Choose(w));
             if (w == Weapon.None)
             {
-                s.icon = Picture(back.transform, "None", null, Color.clear);
-                s.icon.enabled = false;
-                s.count = Label(back.transform, "Hide", 34, Palette.Text, Vector2.zero, new Vector2(130, 60), FontStyles.Bold);
+                s.icon = Picture(back.transform, "Pigeon", icons[(int)Icon.Hide], Palette.Text);
+                Place(s.icon.rectTransform, middle, new Vector2(0, 11), new Vector2(66, 66));
+                s.count = Label(back.transform, "Hide", 24, Palette.Text, new Vector2(0, -29), new Vector2(120, 28), FontStyles.Bold);
             }
             else
             {
                 s.icon = Picture(back.transform, "Gun", gunIcons[i - 1], Palette.Text);
                 Place(s.icon.rectTransform, middle, new Vector2(0, 10), w == Weapon.Pistol ? new Vector2(80, 40) : new Vector2(112, 56));
-                s.count = Label(back.transform, "", 24, Palette.Text, new Vector2(0, -25), new Vector2(120, 28), FontStyles.Bold);
+                s.count = Label(back.transform, "", 24, Palette.Text, new Vector2(0, -29), new Vector2(120, 28), FontStyles.Bold);
             }
             slots[i] = s;
         }
@@ -347,7 +347,7 @@ public partial class GameUI
     {
         HoldButton Fire(Vector2 at, float size, Vector2 corner)
         {
-            HoldButton b = Round(t, "Fire", Palette.Rust, at, size);
+            HoldButton b = Round(t, Icon.Fire, null, trigger, at, size);
             var rt = (RectTransform)b.transform;
             rt.anchorMin = rt.anchorMax = corner;
             b.Aims = true;
@@ -358,58 +358,76 @@ public partial class GameUI
         Fire(new Vector2(-400, 230), 240, new Vector2(1f, 0f));
         Fire(new Vector2(130, 530), 140, Vector2.zero); // for a finger of the left hand, so you can shoot while climbing
 
-        HoldButton zoom = Round(t, "Zoom", Palette.Slate, new Vector2(-130, 410), 140);
+        HoldButton zoom = Round(t, Icon.Zoom, "Zoom", glass, new Vector2(-130, 412), 150);
         zoom.Aims = true;
         zoom.Down = () => PlayerControls.Instance.ToggleZoom();
-        zoomButton = zoom.GetComponent<Image>();
+        zoomButton = zoom;
         zoomObject = zoom.gameObject;
-        HoldButton reload = Round(t, "Reload", Palette.Slate, new Vector2(-300, 420), 140);
+        HoldButton reload = Round(t, Icon.Reload, "Reload", glass, new Vector2(-306, 432), 150);
         reload.Down = () => PlayerControls.Instance.Reload();
         reloadButton = reload.gameObject;
-        HoldButton peck = Round(t, "Peck", Palette.Slate, new Vector2(-300, 420), 140);
+        HoldButton peck = Round(t, Icon.Peck, "Peck", glass, new Vector2(-306, 432), 150);
         peck.Down = () => PlayerControls.Instance.Peck();
         peckButton = peck.gameObject;
     }
 
-    // ------------------------------------------------------------ practice
+    // ------------------------------------------------------------ replay
 
-    void ShowPractice(bool show)
+    GameObject replayBox, playing;
+    TMP_Text replayBy;
+    Image replayLine, replayDot;
+    RectTransform youTag;
+
+    void BuildReplay(RectTransform t)
     {
-        practice.SetActive(show);
-        if (show) GameAudio.Play(Sfx.Click);
+        RectTransform r = Stretch("Replay", t);
+        replayBox = r.gameObject;
+        foreach (float edge in new[] { 0f, 1f })
+        {
+            Image bar = Picture(r, "Bar", null, Color.black);
+            Place(bar.rectTransform, new Vector2(0.5f, edge), Vector2.zero, new Vector2(5000, 210));
+        }
+        var topLeft = new Vector2(0f, 1f);
+        replayDot = Picture(r, "Dot", circle, Palette.Rust);
+        Place(replayDot.rectTransform, topLeft, new Vector2(70, -54), new Vector2(26, 26));
+        TMP_Text word = Label(r, "REPLAY", 40, Palette.Text, Vector2.zero, new Vector2(240, 60), FontStyles.Bold);
+        Place(word.rectTransform, topLeft, new Vector2(214, -54), new Vector2(240, 60));
+        word.alignment = TextAlignmentOptions.MidlineLeft;
+        replayBy = Label(r, "", 44, Palette.Amber, Vector2.zero, new Vector2(900, 60), FontStyles.Bold);
+        Place(replayBy.rectTransform, new Vector2(0.5f, 1f), new Vector2(0, -54), new Vector2(900, 60));
+        Image back = Picture(r, "Line", null, Palette.Text.Alpha(0.2f));
+        Place(back.rectTransform, new Vector2(0.5f, 0f), new Vector2(0, 52), new Vector2(900, 6));
+        replayLine = Picture(r, "LineDone", Texture2DSprite(), Palette.Amber);
+        Place(replayLine.rectTransform, new Vector2(0.5f, 0f), new Vector2(0, 52), new Vector2(900, 6));
+        replayLine.type = Image.Type.Filled;
+        replayLine.fillMethod = Image.FillMethod.Horizontal;
+
+        TMP_Text you = Label(r, "YOU", 30, Palette.Amber, Vector2.zero, new Vector2(120, 40), FontStyles.Bold);
+        you.gameObject.AddComponent<Shadow>().effectColor = Palette.Ink;
+        youTag = you.rectTransform;
+
+        HoldButton skip = Round(r, Icon.Skip, "Skip", glass, new Vector2(-130, 170), 160);
+        skip.Down = () => PlayerAgent.Local.SkipReplay();
+        replayBox.SetActive(false);
     }
 
-    void BuildPractice()
+    void ShowReplay(PlayerAgent me)
     {
-        // The same size and place as the title panel, which it covers.
-        RectTransform panel = Panel(title.transform, new Vector2(0f, 0.5f), new Vector2(80, 0), new Vector2(700, 940), Palette.Ink);
-        panel.pivot = new Vector2(0f, 0.5f);
-        panel.GetComponent<Image>().raycastTarget = true;
-        practice = panel.gameObject;
-        Label(panel, "Practice", 92, Palette.Amber, new Vector2(0, 340), new Vector2(640, 120), FontStyles.Bold);
-        Label(panel, "How good should your rivals be?", 34, Palette.Text, new Vector2(0, 240), new Vector2(620, 50));
-        for (int i = 0; i < levelNotes.Length; i++)
+        bool on = Replay.Playing;
+        if (replayBox.activeSelf != on)
         {
-            var level = (BotLevel)i;
-            Button b = MakeButton(panel, level.ToString(), Palette.Slate, new Vector2(0, 140 - i * 112), new Vector2(580, 96), () => PickLevel(level), 44);
-            levelButtons.Add((Image)b.targetGraphic);
+            replayBox.SetActive(on);
+            fadeLevel = 1f; // a short dip to dark hides the cut
+            replayBy.text = downByName != null ? downByName + "'s view" : "Your attacker's view";
         }
-        levelNote = Label(panel, "", 30, Palette.Text, new Vector2(0, -186), new Vector2(600, 50));
-        MakeButton(panel, "Start", Palette.Rust, new Vector2(0, -280), new Vector2(580, 104), PlayPractice, 46);
-        MakeButton(panel, "Back", Palette.Steel, new Vector2(0, -396), new Vector2(580, 88), () => ShowPractice(false));
-        PickLevel(OnlineSession.PracticeLevel);
-        practice.SetActive(false);
-    }
-
-    void PickLevel(BotLevel level)
-    {
-        OnlineSession.PracticeLevel = level;
-        levelNote.text = levelNotes[(int)level];
-        for (int i = 0; i < levelButtons.Count; i++)
-        {
-            bool on = i == (int)level;
-            levelButtons[i].color = on ? Palette.Amber : Palette.Slate;
-            levelButtons[i].GetComponentInChildren<TMP_Text>().color = on ? Palette.Ink : Palette.Text;
-        }
+        if (!on) return;
+        if (UnityEngine.InputSystem.Keyboard.current?.spaceKey.wasPressedThisFrame == true) { me.SkipReplay(); return; }
+        replayLine.fillAmount = Replay.Progress;
+        replayDot.color = Palette.Rust.Alpha(Mathf.Repeat(Time.unscaledTime, 1f) < 0.6f ? 1f : 0.25f);
+        BirdLook you = Replay.Victim;
+        Vector3 at = Camera.main.WorldToScreenPoint(you.Centre + Vector3.up * 0.75f);
+        bool seen = !you.Out && at.z > 0f;
+        if (youTag.gameObject.activeSelf != seen) youTag.gameObject.SetActive(seen);
+        if (seen) youTag.position = new Vector3(at.x, at.y, 0f);
     }
 }

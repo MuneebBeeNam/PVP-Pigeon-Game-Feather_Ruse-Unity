@@ -16,12 +16,12 @@ def copy(src, folder):
     dst.parent.mkdir(parents=True, exist_ok=True)
     if not dst.exists() or not filecmp.cmp(src, dst, shallow=False):
         shutil.copyfile(src, dst)
-        print("updated", dst.relative_to(ART))
+        print("updated", folder, src.name)
 
 
 for f in OUT.iterdir():
     if f.suffix in KEEP:
-        copy(f, "Birds")
+        copy(f, "../App" if f.name.startswith("App") else "Birds")
 day, xmas = OUT / "day", OUT / "xmas"
 for f in day.iterdir():
     if f.suffix in KEEP and f.name != "perches.json":

@@ -5,7 +5,7 @@ using Unity.Services.Core;
 using UnityEngine;
 
 // Added by `unity projects create`. Signs the player in anonymously before the
-// first scene loads, so every service call has a player ID. The player sees
+// first scene loads, once they have accepted the agreement, so every service call has a player ID. The player sees
 // nothing, and the account can be upgraded to a real sign-in later.
 public static class PlayerAuthentication
 {
@@ -24,12 +24,16 @@ public static class PlayerAuthentication
         signedIn = new TaskCompletionSource<bool>();
     }
 
-    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
-    static async void SignInAtStartup()
+    // Called at startup once the player has accepted the agreement, or as soon
+    // as they do. Nothing is contacted before that.
+    public static async void SignIn()
     {
         var pending = signedIn;
         pending.TrySetResult(await SignInAsync());
     }
+
+    // After the player's data has been deleted.
+    public static void Forget() => ResetForPlaySession();
 
     static async Task<bool> SignInAsync()
     {
@@ -45,7 +49,6 @@ public static class PlayerAuthentication
             {
                 await AuthenticationService.Instance.SignInAnonymouslyAsync();
             }
-            Debug.Log($"Signed in anonymously as player {AuthenticationService.Instance.PlayerId}");
             return true;
         }
         catch (Exception e)

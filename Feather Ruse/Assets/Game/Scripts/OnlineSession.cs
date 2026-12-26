@@ -72,6 +72,7 @@ public static class OnlineSession
 
     static async Task RequireSignIn()
     {
+        if (!Agreement.Online) throw new InvalidOperationException("Online play isn't available here. Practice is!");
         if (!await PlayerAuthentication.SignedIn)
             throw new InvalidOperationException("Can't reach the online service. Check your connection, or try Practice.");
     }

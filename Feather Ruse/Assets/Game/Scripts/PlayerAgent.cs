@@ -122,6 +122,25 @@ public class PlayerAgent : NetworkBehaviour
         Hurt?.Invoke(from);
     }
 
+    /// <summary>Only the loser is told which bird it was, and only once it is over.</summary>
+    [Rpc(SendTo.Owner, InvokePermission = RpcInvokePermission.Server)]
+    public void ReplayRpc(byte shooter, byte victim, Weapon w)
+    {
+        if (shooter < FlockSync.MaxBirds && victim < FlockSync.MaxBirds) Replay.Begin(shooter, victim, w);
+    }
+
+    public void SkipReplay()
+    {
+        Replay.Stop();
+        HurryRpc();
+    }
+
+    [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
+    void HurryRpc()
+    {
+        if (agent != null) MatchManager.Instance.ServerHurry(agent);
+    }
+
     [Rpc(SendTo.Owner, InvokePermission = RpcInvokePermission.Server)]
     public void ConfirmRpc(HitKind kind) => Confirmed?.Invoke(kind);
 

@@ -17,8 +17,6 @@ public class Bird : NetworkBehaviour
     /// <summary>Knocked out: gone from the roof until it comes back somewhere else.</summary>
     public readonly NetworkVariable<bool> Out = new();
 
-    /// <summary>Raised on every machine when this bird pecks.</summary>
-    public event System.Action Pecked;
     /// <summary>Raised on every machine when this bird fires, with the point the shot ended at.</summary>
     public event System.Action<Weapon, Vector3> Fired;
 
@@ -64,6 +62,9 @@ public class Bird : NetworkBehaviour
     public Weapon Gun => Mine ? PlayerAgent.Local.Gear.Held : Armed.Value;
     /// <summary>Not drawn on this machine: the player is looking through their own scope.</summary>
     public bool Unseen { get; set; }
+
+    /// <summary>How to draw this bird right now.</summary>
+    public BirdLook Look => new() { Position = transform.position, Yaw = transform.eulerAngles.y, Motion = Motion, Gun = Gun, Out = Out.Value, Unseen = Unseen };
 
     public Vector3 Centre => transform.position + Vector3.up * 0.5f;
     /// <summary>Where shots start: just above the back, where the gun sits.</summary>
@@ -189,7 +190,6 @@ public class Bird : NetworkBehaviour
     /// <summary>News from the machine that flies this bird. Keep it where it is drawn and close the gap smoothly.</summary>
     public void Hear(BirdMotion motion)
     {
-        bool pecked = hasHeard && motion.Pecks != heard.Pecks;
         lag = transform.position - motion.Position;
         if (!hasHeard || lag.magnitude > 4f) lag = Vector3.zero;
         heard = motion;
@@ -197,7 +197,6 @@ public class Bird : NetworkBehaviour
         hasHeard = true;
         if (FlownHere) return;
         pecks = motion.Pecks;
-        if (pecked) Pecked?.Invoke();
     }
 
     /// <summary>Between reports, keep moving the way the last one described.</summary>
@@ -215,7 +214,6 @@ public class Bird : NetworkBehaviour
     {
         if (flight.Mode == BirdMode.Air) return;
         pecks = (pecks + 1) & BirdMotion.PeckMask;
-        Pecked?.Invoke();
     }
 
     /// <summary>Back to an ordinary flock bird.</summary>

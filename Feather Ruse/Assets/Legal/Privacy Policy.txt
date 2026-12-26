@@ -1,0 +1,74 @@
+FEATHER RUSE - PRIVACY POLICY
+
+Last updated: 27 December 2026
+
+This is the privacy policy of Feather Ruse ("the game"), a mobile game made by [YOUR NAME OR COMPANY] ("we", "us"). It explains what information the game uses, why, who receives it, and how you can have it deleted.
+
+1. IN SHORT
+
+- You do not need to give us your real name, email address, phone number or a password.
+- The game has no adverts, no in-app purchases and no advertising trackers.
+- We do not sell personal information.
+- Offline practice works without an account, and we collect nothing from it.
+- Online play uses a random player ID and your internet address, because matches cannot work without them.
+
+2. INFORMATION KEPT ONLY ON YOUR DEVICE
+
+The game stores these on your device: the player name you choose, your settings (sound, controls, map and practice level), that you accepted these documents, and whether online play is available to you. When you first start the game we ask for your year of birth. It is used once, on your device, to decide whether online play is available. We do not store it or send it anywhere.
+
+3. INFORMATION USED FOR ONLINE PLAY
+
+If online play is available to you, the game signs you in anonymously when it starts and connects you to matches. This uses:
+
+- A random player ID, created by Unity Authentication, and sign-in tokens that keep you signed in. They let the service recognise your copy of the game.
+- Your IP address and technical connection information. The internet cannot deliver the game's messages without them.
+- Match information: which match you joined, and your moves, shots and scores while you play.
+- Your player name, which the other players in your match can see. Please do not use your real name.
+- Basic technical information that the online service may record to run safely, such as device type, operating system and the time of a request.
+
+We use this information only to run online matches, keep them fair and secure, and fix problems. If you are in the European Economic Area or the United Kingdom, our legal grounds are providing the game you asked for and our legitimate interest in keeping it safe.
+
+The game does not ask for your location, contacts, photos, camera or microphone. It has no text or voice chat.
+
+4. WHO RECEIVES IT
+
+- Unity Technologies provides sign-in, match-making and message relay for us (Unity Gaming Services). Its policy is at https://unity.com/legal/game-player-and-app-user-privacy-policy
+- Other players in your match receive your player name, moves and scores. Matches go through Unity's relay, so players are not shown each other's IP address. One player's device runs the match for the others.
+- Google Play provides the download and follows Google's own privacy policy.
+- We may share information if the law requires it.
+
+Unity may process information in countries other than yours, under the safeguards described in its policy.
+
+5. HOW LONG IT IS KEPT
+
+- Match information is used while the match is running. We do not keep a history of your matches.
+- Your anonymous player ID is kept until you delete it or we close the online service.
+- Unity may keep security and technical records, such as IP addresses, for the time stated in its own policy.
+- Information on your device stays until you delete it in the game, clear the app's data or uninstall the game.
+
+6. DELETING YOUR INFORMATION
+
+In the game, open Settings on the home screen and choose "Delete my data". This deletes your anonymous player ID from Unity Authentication and clears the name and settings on your device. It takes effect at once and cannot be undone. Unity may keep some security records for a limited time, as section 5 explains.
+
+You can also ask us by email at [YOUR EMAIL]. Because the ID is random, we may ask for details that help us find it. If you uninstall the game first, we may not be able to tell which ID was yours.
+
+7. CHILDREN
+
+Children under 13 can play offline practice. Online play is not available to them: the game does not sign them in, and we do not knowingly collect personal information from them. In countries where the age for agreeing to online services is higher than 13, a parent or guardian must give permission first. If you believe a child has used online play without permission, please contact us and we will delete the information.
+
+8. SECURITY
+
+Information sent to the online services is encrypted on the way. We collect as little as we can, and only people who need it to run the game can reach it. No system is perfectly secure, so we cannot promise absolute security.
+
+9. YOUR RIGHTS
+
+Depending on where you live, you may have the right to see, correct, delete or receive a copy of your personal information, to object to or limit its use, and to complain to your local data protection authority. Contact us to use these rights.
+
+10. CHANGES
+
+If we change this policy we will update the date above. If a change is important, the game will ask you to agree again.
+
+11. CONTACT
+
+[YOUR NAME OR COMPANY]
+Email: [YOUR EMAIL]

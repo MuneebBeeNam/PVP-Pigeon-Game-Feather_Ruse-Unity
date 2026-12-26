@@ -10,6 +10,7 @@ public class Effects : MonoBehaviour
     [SerializeField] GameObject rocketPrefab;
 
     static Effects instance;
+    static bool Off => instance == null || Replay.Muted;
     ParticleSystem feathers, puffs, flames, flashes, sparks, tracers;
     float trailDue;
 
@@ -141,17 +142,24 @@ public class Effects : MonoBehaviour
 
     // ------------------------------------------------------------ what the game asks for
 
+    /// <summary>Wipe everything, for a cut to another moment.</summary>
+    public static void Clear()
+    {
+        if (instance == null) return;
+        foreach (ParticleSystem ps in instance.GetComponentsInChildren<ParticleSystem>()) ps.Clear();
+    }
+
     /// <summary>A pigeon was hit but is still up.</summary>
     public static void Puff(Vector3 at)
     {
-        if (instance == null) return;
+        if (Off) return;
         instance.Feathers(at, 5, 3f, 0.17f);
         GameAudio.Play(Sfx.BodyHit, at);
     }
 
     public static void KnockOut(Vector3 at)
     {
-        if (instance == null) return;
+        if (Off) return;
         instance.Feathers(at, 42, 7.5f, 0.27f);
         for (int i = 0; i < 5; i++) instance.Smoke(at + Random.insideUnitSphere * 0.25f, Random.insideUnitSphere * 1.2f, R(0.9f, 1.4f), R(0.5f, 0.9f), 0.95f, 0.55f);
         GameAudio.Play(Sfx.Knockout, at);
@@ -161,7 +169,7 @@ public class Effects : MonoBehaviour
     /// <summary>A bullet struck a wall. back points at the shooter.</summary>
     public static void Impact(Vector3 at, Vector3 back)
     {
-        if (instance == null) return;
+        if (Off) return;
         for (int i = 0; i < 2; i++) instance.Smoke(at + back * 0.05f, back * R(0.4f, 1.4f) + Random.insideUnitSphere * 0.5f, R(0.35f, 0.6f), R(0.35f, 0.7f), 0.75f, 0.6f);
         for (int i = 0; i < 5; i++)
             Emit(instance.sparks, at, (back + Random.insideUnitSphere * 0.9f) * R(3f, 8f), R(0.03f, 0.05f), R(0.1f, 0.25f), new Color(1f, 0.75f, 0.35f));
@@ -170,7 +178,7 @@ public class Effects : MonoBehaviour
 
     public static void Muzzle(Vector3 at, Vector3 forward, Weapon w)
     {
-        if (instance == null) return;
+        if (Off) return;
         float size = w == Weapon.Pistol ? 0.5f : w == Weapon.Sniper ? 0.95f : 1.1f;
         Emit(instance.flashes, at + forward * size * 0.18f, Vector3.zero, size, 0.05f, Color.white, R(0f, 360f));
         int count = w == Weapon.Pistol ? 1 : 3;
@@ -181,7 +189,7 @@ public class Effects : MonoBehaviour
 
     public static void Tracer(Vector3 from, Vector3 end, Weapon w)
     {
-        if (instance == null) return;
+        if (Off) return;
         Vector3 way = end - from;
         float distance = way.magnitude, speed = w == Weapon.Sniper ? 320f : 190f;
         if (distance < 2f) return;
@@ -194,7 +202,7 @@ public class Effects : MonoBehaviour
 
     public static GameObject NewRocket(Vector3 at, Vector3 direction)
     {
-        if (instance == null) return null;
+        if (Off) return null;
         GameObject rocket = Instantiate(instance.rocketPrefab, at, Quaternion.LookRotation(direction));
         GameAudio.AddMotor(rocket);
         return rocket;
@@ -203,7 +211,7 @@ public class Effects : MonoBehaviour
     /// <summary>Smoke and flame behind a rocket in flight.</summary>
     public static void Trail(Vector3 at, float dt)
     {
-        if (instance == null) return;
+        if (Off) return;
         Emit(instance.flashes, at, Vector3.zero, 0.45f, 0.03f, new Color(1f, 0.8f, 0.6f), R(0f, 360f));
         instance.trailDue += dt * 45f;
         for (; instance.trailDue > 1f; instance.trailDue -= 1f)
@@ -212,7 +220,7 @@ public class Effects : MonoBehaviour
 
     public static void Explode(Vector3 at)
     {
-        if (instance == null) return;
+        if (Off) return;
         for (int i = 0; i < 3; i++) Emit(instance.flashes, at + Random.insideUnitSphere * 0.4f, Vector3.zero, R(5f, 7f), R(0.08f, 0.14f), Color.white, R(0f, 360f));
         for (int i = 0; i < 18; i++)
             Emit(instance.flames, at + Random.insideUnitSphere * 0.6f, Random.onUnitSphere * R(3f, 9f) + Vector3.up, R(2f, 3.8f), R(0.3f, 0.6f), new Color(1f, R(0.24f, 0.46f), 0.05f, 0.75f), R(0f, 360f));

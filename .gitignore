@@ -29,3 +29,5 @@ crashlytics-build.properties
 /Blender/export/
 __pycache__/
 /Feather Ruse/AgentScripts/
+# Original downloads the Blender scripts read. See the credits in README.md.
+/Models/

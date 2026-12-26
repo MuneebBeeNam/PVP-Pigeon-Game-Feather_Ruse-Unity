@@ -3,11 +3,23 @@
 An online shooter for phones where everyone is a pigeon. Up to 8 players fly around a city rooftop, perch on the
 wires, shoot each other, and hide among ordinary pigeons. Matches last two minutes, and the most knockouts wins.
 
+![Home screen](Blender/shooter/previews/in-game/10_home.jpg)
+
+| | |
+|---|---|
+| ![Flying over the Christmas rooftop](Blender/shooter/previews/in-game/2_christmas_flying.jpg) | ![Flying over the rooftop by day](Blender/shooter/previews/in-game/3_day_flying.jpg) |
+| ![Rocket launcher out](Blender/shooter/previews/in-game/8_rocket_launcher_out.jpg) | ![Kill replay through the attacker's scope](Blender/shooter/previews/in-game/12_kill_replay.jpg) |
+
+- Online matches for up to 8 players: quick match, or a private match with a code
+- Offline practice against Easy, Normal or Hard rivals
+- A replay of each knockout through the attacker's eyes
+- Two versions of the rooftop, Christmas and daytime
+
 Unity 6000.7.1f1 (URP), Netcode for GameObjects 3.3.1, Multiplayer Services 2.6.0, Blender 5.3.1.
 
 ## Play
 
-Open `Feather Ruse/` in Unity, open `Assets/Game/Scenes/Core.unity`, press Play.
+Open `Feather Ruse/` in Unity (the first import takes a while), open `Assets/Game/Scenes/Core.unity`, press Play.
 
 | | Touch | Keyboard | Gamepad |
 |---|---|---|---|
@@ -19,10 +31,16 @@ Open `Feather Ruse/` in Unity, open `Assets/Game/Scenes/Core.unity`, press Play.
 | Reload | Reload | R | West button |
 | Hide, pistol, rocket, sniper | Buttons at the bottom | Q, 1, 2, 3 | Down, left, up, right |
 | Peck, while hidden | Peck | E | North button |
-| Menu | Menu | Escape | |
+| Menu | Pause | Escape | |
+| Skip a replay | Skip | Space | |
 
 Tap Flap to take off, hold it to climb, let go to glide. Let go of the stick too, and the bird drops down to land.
 Let go near a wire, railing or pole and it perches there. Climbing uses wing energy, which refills on landing.
+
+**On a phone:** switch the build target to Android and build. It needs Android 8 or newer on a 64-bit phone.
+
+**Online play** uses the Unity Cloud project named in the project settings. To run your own copy, link the project to
+your own Unity Cloud project first. How it works is in [NETWORKING.md](NETWORKING.md).
 
 ## Rules
 
@@ -44,6 +62,7 @@ The rooftop, pigeon and guns come from the scripts in `Blender/shooter/`, which 
     blender -b --factory-startup --python pigeon.py -- out
     blender -b --factory-startup --python guns.py -- out
     blender -b --factory-startup --python fx.py -- out
+    blender -b --factory-startup --python icons.py -- out
     blender -b --factory-startup --python rooftop.py -- out day
     blender -b --factory-startup --python rooftop.py -- out xmas
     python to_unity.py
@@ -81,8 +100,13 @@ Measured on a Redmi Note 11 (Adreno 610): 58-60 fps in practice, with one dip to
 
 ## Credits
 
-- "Pigeon 3" by tomkranis, CC-BY-4.0. Changed: rigged, tail raised, open wings and harness added.
-- "School_[rooftop]" by yuuuusukeeee, CC-BY-4.0. Its layout was rebuilt from scratch for the arena.
+- "Pigeon 3" by tomkranis, [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/).
+  Changed: rigged, tail raised, open wings and harness added.
+- ["School_[rooftop]"](https://sketchfab.com/3d-models/school-rooftop-068f29ea14134bc691cf97c2d51d2e9d) by yuuuusukeeee,
+  [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/). Its layout was rebuilt from scratch for the arena.
+- Sounds and music: CC0, listed one by one in [SOURCES.md](Feather%20Ruse/Assets/Audio/SOURCES.md).
+
+Apart from those works and Unity's own packages, no licence to reuse this project is given yet.
 
 ## Add a map
 

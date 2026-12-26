@@ -63,5 +63,10 @@ the old walking-only game (1.1-1.6 KB/s) because birds now fly and shots must fe
 - Leaving and rejoining mid-match. When the host leaves, the other player returns to the title and is told why.
 - A hidden joined player shows no gun, harness or `Armed` value on the host.
 
+**Two Editor processes are not enough to test a release.** Until 2026-12-27 the three network prefabs were saved with the
+same `GlobalObjectIdHash`. The Editor corrects that in memory, so everything above passed, but a phone build kept it and
+nobody could have joined a phone's match. `ProjectBuilder` now gives each its own id and refuses to build if two match.
+Always finish with a real phone against another phone or the Editor.
+
 Not checked yet: more than 2 players, two real phones, mobile data, Quick match between two strangers, and the data
 figures on Unity's own dashboard.

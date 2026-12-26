@@ -22,7 +22,7 @@ public class RivalBrain : TravellingBrain
 
     static readonly Skill[] skills =
     {
-        new() { Sight = 26f, React = 1.4f, Error = 6.5f, Turn = 120f, Pace = 3f, Settle = 3.5f, Hide = 0.2f, HideBelow = 0f, Fetch = 0.15f },
+        new() { Sight = 26f, React = 1.4f, Error = 5f, Turn = 120f, Pace = 3f, Settle = 3.5f, Hide = 0.2f, HideBelow = 0f, Fetch = 0.15f },
         new() { Sight = 36f, React = 0.9f, Error = 3.5f, Turn = 200f, Pace = 2f, Settle = 2.4f, Hide = 0.35f, HideBelow = 30f, Fetch = 0.35f },
         new() { Sight = 55f, React = 0.5f, Error = 2.3f, Turn = 320f, Pace = 1.4f, Settle = 1.3f, Hide = 0.3f, HideBelow = 40f, Fetch = 0.7f },
     };

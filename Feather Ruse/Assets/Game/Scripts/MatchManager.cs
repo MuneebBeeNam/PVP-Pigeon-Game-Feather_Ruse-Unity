@@ -106,9 +106,10 @@ public class MatchManager : NetworkBehaviour
     public void ServerPopulate()
     {
         if (!IsServer || birds.Count > 0) return;
-        for (int i = 0; i < flockSize; i++)
+        for (int i = 0; i < Mathf.Min(flockSize, FlockSync.MaxBirds); i++)
         {
             Bird b = Instantiate(birdPrefab, MapRoot.Current.RandomPoint(), Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f));
+            b.Slot.Value = (byte)i;
             b.Scarf.Value = (byte)UnityEngine.Random.Range(0, Palette.Scarves.Length);
             b.Brain = new FlockBrain();
             b.NetworkObject.Spawn(true);

@@ -2,7 +2,6 @@ using System.Collections.Generic;
 using System.Linq;
 using Unity.Cinemachine;
 using Unity.Netcode;
-using Unity.Netcode.Components;
 using Unity.Netcode.Transports.UTP;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -183,10 +182,6 @@ public static class ProjectBuilder
         cc.height = 1f;
         cc.radius = 0.3f;
         cc.stepOffset = 0.2f;
-        var nt = go.AddComponent<NetworkTransform>();
-        nt.SyncPositionY = nt.SyncRotAngleX = nt.SyncRotAngleZ = false;
-        nt.SyncScaleX = nt.SyncScaleY = nt.SyncScaleZ = false;
-        nt.UseHalfFloatPrecision = true;
         var bird = go.AddComponent<Bird>();
 
         GameObject model = Model("Bird", go.transform);
@@ -235,6 +230,7 @@ public static class ProjectBuilder
         var go = new GameObject("Match");
         go.AddComponent<NetworkObject>();
         Set(go.AddComponent<MatchManager>(), ("birdPrefab", bird.GetComponent<Bird>()), ("presentPrefab", present.GetComponent<Present>()));
+        go.AddComponent<FlockSync>();
         return SavePrefab(go, "Match");
     }
 

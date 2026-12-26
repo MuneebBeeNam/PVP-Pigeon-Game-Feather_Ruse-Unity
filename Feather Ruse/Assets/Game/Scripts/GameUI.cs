@@ -243,7 +243,7 @@ public class GameUI : MonoBehaviour
         var scaler = gameObject.AddComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1920, 1080);
-        scaler.matchWidthOrHeight = 1f;
+        scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand; // room for the full layout on squarer tablets
         gameObject.AddComponent<GraphicRaycaster>();
 
         var root = (RectTransform)transform;

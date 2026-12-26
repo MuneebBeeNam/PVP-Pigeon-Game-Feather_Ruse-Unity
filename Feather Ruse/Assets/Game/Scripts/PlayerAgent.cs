@@ -10,15 +10,16 @@ public class PlayerAgent : NetworkBehaviour
 {
     public static PlayerAgent Local { get; private set; }
 
-    const float SendInterval = 1f / 20f;
+    const float SendInterval = 0.125f, KeepAlive = 1f;
+    const int Repeats = 2;
 
     readonly NetworkVariable<NetworkObjectReference> bird = new(readPerm: NetworkVariableReadPermission.Owner);
     readonly NetworkVariable<byte> carrying = new(readPerm: NetworkVariableReadPermission.Owner);
 
     Agent agent; // server only
-    Vector3 lastMove;
-    bool lastSprint;
-    float nextSend, nextShot;
+    ushort lastSteer;
+    int repeatsLeft;
+    float lastSend, nextShot;
 
     public int Carrying => carrying.Value;
     public float ShotReady01 => Mathf.Clamp01(1f - (nextShot - Time.time) / MatchManager.ShotCooldown);
@@ -50,14 +51,25 @@ public class PlayerAgent : NetworkBehaviour
     /// <summary>World-space steering, called every frame by the local controls.</summary>
     public void Steer(Vector3 move, bool sprint)
     {
-        if (Time.unscaledTime < nextSend) return;
-        bool changed = (move - lastMove).sqrMagnitude > 0.0004f || sprint != lastSprint;
-        // Repeat slowly even when unchanged, because steering is sent unreliably.
-        if (!changed && Time.unscaledTime < nextSend + 0.2f) return;
-        nextSend = Time.unscaledTime + SendInterval;
-        lastMove = move;
-        lastSprint = sprint;
-        SteerRpc(new Vector2(move.x, move.z), sprint);
+        float since = Time.unscaledTime - lastSend;
+        if (since < SendInterval) return;
+        ushort steer = PackSteer(move, sprint);
+        // Steering is sent unreliably, so repeat each change a little, then only now and then.
+        if (steer != lastSteer) repeatsLeft = Repeats;
+        else if (repeatsLeft > 0) repeatsLeft--;
+        else if (since < KeepAlive) return;
+        lastSend = Time.unscaledTime;
+        lastSteer = steer;
+        SteerRpc(steer);
+    }
+
+    /// <summary>Direction in 8 bits, stick strength in 4, sprint in 1. Zero means stand still.</summary>
+    static ushort PackSteer(Vector3 move, bool sprint)
+    {
+        int strength = Mathf.RoundToInt(Mathf.Clamp01(new Vector2(move.x, move.z).magnitude) * 15f);
+        if (strength == 0) return 0;
+        int angle = Mathf.RoundToInt(Mathf.Repeat(Mathf.Atan2(move.x, move.z) / (2f * Mathf.PI), 1f) * 256f) & 255;
+        return (ushort)(angle | strength << 8 | (sprint ? 1 << 12 : 0));
     }
 
     public void Peck() => PeckRpc();
@@ -92,12 +104,11 @@ public class PlayerAgent : NetworkBehaviour
     }
 
     [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner, Delivery = RpcDelivery.Unreliable)]
-    void SteerRpc(Vector2 move, bool sprint)
+    void SteerRpc(ushort steer)
     {
-        if (agent?.Bird == null || !float.IsFinite(move.x + move.y)) return;
-        move = Vector2.ClampMagnitude(move, 1f);
-        agent.Bird.Move = new Vector3(move.x, 0f, move.y);
-        agent.Bird.Sprint = sprint;
+        if (agent?.Bird == null) return;
+        agent.Bird.Move = Quaternion.Euler(0f, (steer & 255) * 360f / 256f, 0f) * Vector3.forward * ((steer >> 8 & 15) / 15f);
+        agent.Bird.Sprint = (steer & 1 << 12) != 0;
     }
 
     [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]

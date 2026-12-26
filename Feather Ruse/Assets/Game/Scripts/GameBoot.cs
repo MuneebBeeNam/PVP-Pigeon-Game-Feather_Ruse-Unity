@@ -4,6 +4,7 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 
 /// <summary>Loads the current map, spawns the match object when hosting, and turns the title camera.</summary>
+[DefaultExecutionOrder(-100)]
 public class GameBoot : MonoBehaviour
 {
     public static GameBoot Instance { get; private set; }
@@ -13,23 +14,34 @@ public class GameBoot : MonoBehaviour
     [SerializeField] GameObject titleCamera, playCamera;
 
     int loadedMap = -1;
-    bool loading;
+    bool loading, started;
 
     public MapCatalog Catalog => catalog;
-    /// <summary>The map the next hosted match uses.</summary>
-    public int ChosenMap { get; set; }
+    /// <summary>The map the next hosted match uses. It also shows behind the title screen.</summary>
+    public int ChosenMap
+    {
+        get => Mathf.Clamp(PlayerPrefs.GetInt("map", 0), 0, catalog.maps.Length - 1);
+        set
+        {
+            PlayerPrefs.SetInt("map", value);
+            if (MatchManager.Instance == null && started) StartCoroutine(LoadMap(value));
+        }
+    }
 
     void Awake()
     {
         Instance = this;
         Application.targetFrameRate = 60;
         Screen.sleepTimeout = SleepTimeout.NeverSleep;
+        // Birds pass each other in the air instead of bumping.
+        Physics.IgnoreLayerCollision(Layers.Bird, Layers.Bird);
     }
 
     void Start()
     {
         NetworkManager.Singleton.OnServerStarted += OnServerStarted;
         MatchManager.Ready += OnMatchReady;
+        started = true;
         StartCoroutine(LoadMap(ChosenMap));
     }
 
@@ -41,9 +53,7 @@ public class GameBoot : MonoBehaviour
 
     void OnServerStarted()
     {
-        MatchManager match = Instantiate(matchPrefab);
-        match.MapIndex.Value = ChosenMap;
-        match.NetworkObject.Spawn();
+        Instantiate(matchPrefab).NetworkObject.Spawn();
     }
 
     void OnMatchReady(MatchManager match) => StartCoroutine(PrepareMatch(match));
@@ -76,9 +86,9 @@ public class GameBoot : MonoBehaviour
         if (playCamera.activeSelf != playing) playCamera.SetActive(playing);
         if (playing || MapRoot.Current == null) return;
         Vector3 focus = MapRoot.Current.titleFocus.position;
-        Quaternion turn = Quaternion.Euler(0f, 205f + Time.time * 4f, 0f);
-        titleCamera.transform.position = focus + turn * new Vector3(0f, 8.2f, -22.5f);
-        titleCamera.transform.LookAt(focus + Vector3.up * 6.4f);
-        titleCamera.transform.Rotate(0f, -7f, 0f, Space.World); // keep the tree clear of the menu panel
+        Quaternion turn = Quaternion.Euler(0f, 24f * Mathf.Sin(Time.time * 0.06f), 0f);
+        titleCamera.transform.position = focus + turn * MapRoot.Current.titleFocus.forward * -14f + Vector3.up * 0.6f;
+        titleCamera.transform.LookAt(focus + Vector3.up * 0.4f);
+        titleCamera.transform.Rotate(0f, -9f, 0f, Space.World); // keep the view clear of the menu panel
     }
 }

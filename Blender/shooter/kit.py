@@ -1,4 +1,5 @@
 """Shared helpers: tiling textures made with numpy, and a small mesh builder."""
+import json
 import math
 import os
 
@@ -9,6 +10,7 @@ from mathutils import Matrix, Vector
 
 OUT = None  # set by the caller
 MATERIALS = {}
+SPECS = []     # the same materials in a form the Unity project builder reads
 
 
 # ---------------------------------------------------------------- textures (all of them tile)
@@ -78,7 +80,21 @@ def material(name, img=None, tile=1.0, rough=0.85, metal=0.0, glow=None, glow_st
             nt.links.new(t.outputs["Color"], b.inputs["Emission Color"])
         b.inputs["Emission Strength"].default_value = glow_strength
     MATERIALS[name] = (m, tile)
+    SPECS.append({"name": name, "texture": img.name if img else "", "color": color or "", "smooth": round(1 - rough, 3), "metal": metal,
+                  "glowTexture": glow.name if glow is not None and not isinstance(glow, str) else "",
+                  "glowColor": glow if isinstance(glow, str) else "", "glow": glow_strength if glow is not None else 0})
     return m
+
+
+def unity(points):
+    """Blender points as one flat x, y, z list in Unity's axes."""
+    return [round(c, 3) for x, y, z in points for c in (-x, z, -y)]
+
+
+def describe(name, **more):
+    """Write what Unity needs to know besides the mesh."""
+    with open(os.path.join(OUT, name + ".json"), "w") as f:
+        json.dump({"materials": SPECS, **more}, f, indent=1)
 
 
 # ---------------------------------------------------------------- meshes

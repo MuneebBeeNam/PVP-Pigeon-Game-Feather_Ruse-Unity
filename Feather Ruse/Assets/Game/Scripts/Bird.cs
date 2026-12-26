@@ -1,41 +1,44 @@
 using Unity.Netcode;
 using UnityEngine;
 
+public enum Weapon : byte { None, Pistol, Rocket, Sniper }
+
 /// <summary>
-/// One pigeon. Agents and flock birds are the same server-owned prefab and replicate the same data,
+/// One pigeon. Players and flock birds are the same server-owned prefab and replicate the same data,
 /// so nothing on the network says which birds are players.
+/// Each bird is flown by one machine: the player's own, or the host for everyone else. The rest follow along.
 /// </summary>
 [RequireComponent(typeof(CharacterController))]
 public class Bird : NetworkBehaviour
 {
-    public const float WalkSpeed = 2.3f;
-    public const float SprintSpeed = 4.6f;
-    const float TurnSpeed = 420f;
-
     /// <summary>Short id used by <see cref="FlockSync"/> packets.</summary>
     public readonly NetworkVariable<byte> Slot = new();
-    public readonly NetworkVariable<byte> Scarf = new();
-    public readonly NetworkVariable<bool> LauncherOut = new();
-    public readonly NetworkVariable<bool> Exposed = new();
-    public readonly NetworkVariable<bool> Snowed = new();
+    /// <summary>The gun this bird has out, for everyone to see.</summary>
+    public readonly NetworkVariable<Weapon> Armed = new();
 
     /// <summary>Raised on every machine when this bird pecks.</summary>
     public event System.Action Pecked;
 
-    // Server only from here down. Never replicate these: they would unmask agents.
+    // Server only. Never replicate these: they would unmask players.
+    /// <summary>Set before spawning; it becomes <see cref="Slot"/>.</summary>
+    public byte SlotToTake { get; set; }
     public IBirdBrain Brain { get; set; }
-    public Vector3 Move { get; set; }
-    public bool Sprint { get; set; }
-    public float ServerFacing => facing;
-    public int ServerPecks { get; private set; }
+    /// <summary>A joined player's machine flies this bird and reports back.</summary>
+    public bool FlownRemotely { get; set; }
+
+    /// <summary>Used by the machine that flies this bird.</summary>
+    public BirdInput Input;
 
     CharacterController body;
-    float launcherUntil, exposedUntil, snowedUntil, facing;
-    bool hasFacing;
+    BirdFlight flight;
+    bool wasFlying;
+    int pecks;
 
-    // Client only: what the server last said, and how far the drawn bird still is from it.
+    // What the flying machine last said, and how far the drawn bird still is from it.
     static readonly Bird[] slots = new Bird[FlockSync.MaxBirds];
-    FlockSync.Motion heard;
+    /// <summary>When this client last heard about any bird. Birds stop on their own if it goes quiet.</summary>
+    public static float HeardAnyAt { get; set; }
+    BirdMotion heard;
     Vector3 lag;
     float heardAt;
     bool hasHeard;
@@ -43,13 +46,42 @@ public class Bird : NetworkBehaviour
     /// <summary>Client side lookup; null while that bird has not spawned here.</summary>
     public static Bird BySlot(int slot) => slots[slot];
 
-    void Awake() => body = GetComponent<CharacterController>();
+    public bool Mine => PlayerAgent.Local != null && PlayerAgent.Local.Bird == this;
+    bool FlownHere => IsServer ? !FlownRemotely : Mine;
+
+    /// <summary>Wing energy of a bird that is flown on this machine.</summary>
+    public float Energy => flight.Energy;
+
+    /// <summary>Everything others need to know about how this bird moves right now.</summary>
+    public BirdMotion Motion
+    {
+        get
+        {
+            if (wasFlying || !hasHeard)
+                return new BirdMotion
+                {
+                    Position = transform.position, Velocity = flight.Velocity, Facing = flight.Facing,
+                    Mode = flight.Mode, Flapping = flight.Flapping, Pecks = pecks,
+                };
+            BirdMotion m = heard;
+            m.Position = transform.position;
+            m.Pecks = pecks;
+            return m;
+        }
+    }
+
+    void Awake()
+    {
+        body = GetComponent<CharacterController>();
+        flight = new BirdFlight(body);
+    }
 
     public override void OnNetworkSpawn()
     {
-        // The collider stays on for clients too: aiming needs to hit birds.
-        facing = transform.eulerAngles.y;
-        hasHeard = false;
+        if (IsServer) Slot.Value = SlotToTake;
+        // The collider stays on everywhere: aiming needs to hit birds.
+        flight.Begin(BirdMode.Air, Vector3.zero, transform.eulerAngles.y);
+        hasHeard = wasFlying = false;
         if (!IsServer) slots[Slot.Value] = this;
     }
 
@@ -61,92 +93,62 @@ public class Bird : NetworkBehaviour
     void Update()
     {
         if (!IsSpawned) return;
-        if (!IsServer) { ClientMove(); return; }
-        float now = Time.time;
-        if (LauncherOut.Value && now > launcherUntil) LauncherOut.Value = false;
-        if (Exposed.Value && now > exposedUntil) Exposed.Value = false;
-        if (Snowed.Value && now > snowedUntil) Snowed.Value = false;
-
-        Brain?.Tick(this, Time.deltaTime);
-
-        Vector3 dir = Snowed.Value ? Vector3.zero : Vector3.ClampMagnitude(new Vector3(Move.x, 0f, Move.z), 1f);
-        MapRoot map = MapRoot.Current;
-        if (map != null)
+        bool here = FlownHere;
+        if (here && !wasFlying && hasHeard)
         {
-            Vector3 fromCentre = transform.position - map.transform.position;
-            fromCentre.y = 0f;
-            float outward = Vector3.Dot(dir, fromCentre.normalized);
-            if (fromCentre.magnitude > map.playRadius && outward > 0f) dir -= fromCentre.normalized * outward;
+            flight.Begin(heard.Mode, heard.Velocity, heard.Facing);
+            Input = default;
         }
-
-        if (dir.sqrMagnitude > 0.01f && !hasFacing) facing = Quaternion.LookRotation(dir).eulerAngles.y;
-        if (hasFacing && now > launcherUntil) hasFacing = false;
-        transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.Euler(0f, facing, 0f), TurnSpeed * Time.deltaTime);
-        body.Move((dir * (Sprint ? SprintSpeed : WalkSpeed) + Vector3.down * 4f) * Time.deltaTime);
+        if (!here && wasFlying)
+        {
+            // Hold still until the new pilot's first report.
+            flight.Begin(flight.Mode, Vector3.zero, flight.Facing);
+            hasHeard = false;
+        }
+        wasFlying = here;
+        if (!here) { Follow(); return; }
+        if (IsServer) Brain?.Tick(this, Time.deltaTime);
+        flight.Step(Input, Time.deltaTime);
     }
 
-    /// <summary>The server corrected this bird. Keep it where it is drawn and close the gap smoothly.</summary>
-    public void ClientReceive(FlockSync.Motion motion)
+    /// <summary>News from the machine that flies this bird. Keep it where it is drawn and close the gap smoothly.</summary>
+    public void Hear(BirdMotion motion)
     {
-        lag = transform.position - motion.Position;
-        lag.y = 0f;
-        if (!hasHeard || lag.magnitude > 3f) lag = Vector3.zero;
         bool pecked = hasHeard && motion.Pecks != heard.Pecks;
+        lag = transform.position - motion.Position;
+        if (!hasHeard || lag.magnitude > 4f) lag = Vector3.zero;
         heard = motion;
         heardAt = Time.time;
         hasHeard = true;
+        if (FlownHere) return;
+        pecks = motion.Pecks;
         if (pecked) Pecked?.Invoke();
     }
 
-    /// <summary>Between corrections, keep walking the way the server last described.</summary>
-    void ClientMove()
+    /// <summary>Between reports, keep moving the way the last one described.</summary>
+    void Follow()
     {
         if (!hasHeard) return;
-        float until = Mathf.Min(Time.time, FlockSync.LastPacketAt + 0.6f);
-        lag *= Mathf.Exp(-9f * Time.deltaTime);
-        Vector3 at = heard.At(Mathf.Max(0f, until - heardAt)) + lag;
-        at.y = transform.position.y;
-        transform.SetPositionAndRotation(at,
-            Quaternion.RotateTowards(transform.rotation, Quaternion.Euler(0f, heard.Facing, 0f), TurnSpeed * Time.deltaTime));
+        float until = Mathf.Min(Time.time, IsServer ? heardAt + 1f : Mathf.Max(heardAt, HeardAnyAt) + 0.6f);
+        lag *= Mathf.Exp(-10f * Time.deltaTime);
+        transform.SetPositionAndRotation(heard.At(until - heardAt) + lag,
+            Quaternion.Euler(0f, Mathf.MoveTowardsAngle(transform.eulerAngles.y, heard.Facing, 480f * Time.deltaTime), 0f));
     }
 
-    /// <summary>Clients see the count change in the next <see cref="FlockSync"/> packet.</summary>
-    public void ServerPeck()
+    /// <summary>Called on the machine that flies this bird. The count travels with its movement.</summary>
+    public void Peck()
     {
-        if (Snowed.Value) return;
-        ServerPecks = (ServerPecks + 1) & FlockSync.PeckMask;
+        if (flight.Mode == BirdMode.Air) return;
+        pecks = (pecks + 1) & BirdMotion.PeckMask;
         Pecked?.Invoke();
     }
 
-    public void ServerDrawLauncher(Vector3 aim, float seconds)
-    {
-        LauncherOut.Value = true;
-        launcherUntil = Time.time + seconds;
-        aim.y = 0f;
-        if (aim.sqrMagnitude < 0.001f) return;
-        facing = Quaternion.LookRotation(aim).eulerAngles.y;
-        hasFacing = true;
-    }
-
-    public void ServerExpose(float seconds)
-    {
-        Exposed.Value = true;
-        exposedUntil = Time.time + seconds;
-    }
-
-    public void ServerSnow(float seconds)
-    {
-        Snowed.Value = true;
-        snowedUntil = Time.time + seconds;
-    }
-
     /// <summary>Back to an ordinary flock bird.</summary>
-    public void ServerReset()
+    public void ServerRelease()
     {
-        Move = Vector3.zero;
-        Sprint = false;
-        LauncherOut.Value = false;
-        Exposed.Value = false;
-        hasFacing = false;
+        FlownRemotely = false;
+        Armed.Value = Weapon.None;
+        Input = default;
+        Brain = new FlockBrain();
     }
 }

@@ -1,31 +1,58 @@
 using UnityEditor;
 using UnityEngine;
 
-/// <summary>Import rules for everything that build_models.py exports, so re-exporting from Blender just works.</summary>
+/// <summary>Import rules for everything that comes out of the Blender scripts, so re-exporting just works.</summary>
 public class ModelImport : AssetPostprocessor
 {
-    const string Folder = "Assets/Art/Models/";
+    const string Market = "Assets/Art/Models/", Shooter = "Assets/Art/Shooter/";
+
+    /// <summary>Raise this after changing a rule, and Unity imports everything again.</summary>
+    public override uint GetVersion() => 4;
 
     void OnPreprocessModel()
     {
-        if (!assetPath.StartsWith(Folder)) return;
+        bool shooter = assetPath.StartsWith(Shooter);
+        if (!shooter && !assetPath.StartsWith(Market)) return;
         var m = (ModelImporter)assetImporter;
         m.importAnimation = false;
-        m.animationType = ModelImporterAnimationType.None;
+        bool rigged = assetPath.EndsWith("Pigeon.fbx"); // bones are moved in code, but they still have to be imported
+        m.animationType = rigged ? ModelImporterAnimationType.Generic : ModelImporterAnimationType.None;
+        m.avatarSetup = ModelImporterAvatarSetup.NoAvatar;
         m.importCameras = m.importLights = false;
-        m.materialImportMode = ModelImporterMaterialImportMode.None;
         m.isReadable = false;
-        m.meshCompression = ModelImporterMeshCompression.Low;
-        m.generateSecondaryUV = false;
+        // The shooter builder matches materials to the Blender ones by name.
+        m.materialImportMode = shooter ? ModelImporterMaterialImportMode.ImportStandard : ModelImporterMaterialImportMode.None;
+        m.meshCompression = shooter ? ModelImporterMeshCompression.Off : ModelImporterMeshCompression.Low;
+        m.importBlendShapes = shooter;
+        m.importBlendShapeNormals = ModelImporterNormals.None;
+        m.generateSecondaryUV = assetPath.EndsWith("Rooftop.fbx"); // lightmaps
+        m.secondaryUVMarginMethod = ModelImporterSecondaryUVMarginMethod.Calculate;
+        m.secondaryUVMinLightmapResolution = 9f;
+        m.secondaryUVMinObjectScale = 1f;
     }
 
     void OnPreprocessTexture()
     {
-        if (!assetPath.StartsWith(Folder)) return;
         var t = (TextureImporter)assetImporter;
-        t.filterMode = FilterMode.Point;
-        t.mipmapEnabled = false;
-        t.textureCompression = TextureImporterCompression.Uncompressed;
-        t.wrapMode = TextureWrapMode.Clamp;
+        if (assetPath.StartsWith(Market))
+        {
+            t.filterMode = FilterMode.Point;
+            t.mipmapEnabled = false;
+            t.textureCompression = TextureImporterCompression.Uncompressed;
+            t.wrapMode = TextureWrapMode.Clamp;
+        }
+        else if (assetPath.StartsWith(Shooter))
+        {
+            bool sky = assetPath.EndsWith("/Sky.png");
+            t.mipmapEnabled = !sky;
+            t.wrapMode = TextureWrapMode.Repeat;
+            t.anisoLevel = 2;
+            t.maxTextureSize = sky ? 2048 : 1024;
+            t.SetPlatformTextureSettings(new TextureImporterPlatformSettings
+            {
+                name = "Android", overridden = true, maxTextureSize = t.maxTextureSize,
+                format = sky ? TextureImporterFormat.ASTC_5x5 : TextureImporterFormat.ASTC_6x6,
+            });
+        }
     }
 }

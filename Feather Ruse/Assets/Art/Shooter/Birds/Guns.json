@@ -1,0 +1,108 @@
+{
+ "materials": [
+  {
+   "name": "GunSteel",
+   "texture": "GunSteel",
+   "color": "",
+   "smooth": 0.62,
+   "metal": 0.85,
+   "glowTexture": "",
+   "glowColor": "",
+   "glow": 0
+  },
+  {
+   "name": "GunBlack",
+   "texture": "GunBlack",
+   "color": "",
+   "smooth": 0.38,
+   "metal": 0.1,
+   "glowTexture": "",
+   "glowColor": "",
+   "glow": 0
+  },
+  {
+   "name": "GunTan",
+   "texture": "GunTan",
+   "color": "",
+   "smooth": 0.3,
+   "metal": 0.0,
+   "glowTexture": "",
+   "glowColor": "",
+   "glow": 0
+  },
+  {
+   "name": "GunOlive",
+   "texture": "GunOlive",
+   "color": "",
+   "smooth": 0.38,
+   "metal": 0.1,
+   "glowTexture": "",
+   "glowColor": "",
+   "glow": 0
+  },
+  {
+   "name": "GunLens",
+   "texture": "",
+   "color": "14202E",
+   "smooth": 0.95,
+   "metal": 0.6,
+   "glowTexture": "",
+   "glowColor": "",
+   "glow": 0
+  },
+  {
+   "name": "GunRed",
+   "texture": "",
+   "color": "B8341F",
+   "smooth": 0.5,
+   "metal": 0.0,
+   "glowTexture": "",
+   "glowColor": "",
+   "glow": 0
+  },
+  {
+   "name": "GunBrass",
+   "texture": "",
+   "color": "B48A3C",
+   "smooth": 0.65,
+   "metal": 0.9,
+   "glowTexture": "",
+   "glowColor": "",
+   "glow": 0
+  }
+ ],
+ "muzzles": [
+  {
+   "kind": "Pistol",
+   "points": [
+    0,
+    0.135,
+    0.319
+   ]
+  },
+  {
+   "kind": "RocketLauncher",
+   "points": [
+    0,
+    0.14,
+    0.625
+   ]
+  },
+  {
+   "kind": "Sniper",
+   "points": [
+    0,
+    0.12,
+    0.752
+   ]
+  },
+  {
+   "kind": "Rocket",
+   "points": [
+    0,
+    0.0,
+    0.185
+   ]
+  }
+ ]
+}

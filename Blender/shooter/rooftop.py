@@ -7,7 +7,6 @@ two neighbouring roofs and the city.
 Run:  blender -b --factory-startup --python rooftop.py -- <output_dir> day|xmas
 Origin: middle of the terrace floor. +X is the stair block, units are metres.
 """
-import json
 import math
 import os
 import random
@@ -22,7 +21,7 @@ import kit
 from kit import Mesh, flat, grid, hexcol, material, mix, noise, save
 
 SNOW = False
-WIRES, PERCHES = [], []
+WIRES, PERCHES, POLES = [], [], []
 
 
 def P(x, y, z):
@@ -315,6 +314,7 @@ def mast(g, x, y, z, h):
 
 def pole(g, x, y, z, h, turn=0.0):
     """Wooden wire pole with two cross-arms. Returns the wire attachment points."""
+    POLES.append([(x, y, z), (x, y, z + h)])
     g.box((x - 0.55, y - 0.55, z), (x + 0.55, y + 0.55, z + 0.5), "Concrete", 0.05)
     g.rod((x, y, z), (x, y, z + h), 0.2, "PoleWood", 10, r2=0.14)
     ends = []
@@ -429,7 +429,7 @@ def equipment():
     # Skylight.
     g.box((-2.6, -1.9, 0), (2.6, 1.9, 0.85), "Concrete", 0.06)
     for s in (-1, 1):
-        g.poly([(-2.4, s * 1.7, 0.85), (2.4, s * 1.7, 0.85), (2.4, 0, 1.75), (-2.4, 0, 1.75)][::s], "Glass")
+        g.poly([(-2.4, s * 1.7, 0.85), (2.4, s * 1.7, 0.85), (2.4, 0, 1.75), (-2.4, 0, 1.75)][::-s], "Glass")
         g.poly([(s * 2.4, -1.7, 0.85), (s * 2.4, 1.7, 0.85), (s * 2.4, 0, 1.75)][::s], "Glass")
     for x in (-2.4, -0.8, 0.8, 2.4):
         for s in (-1, 1):
@@ -558,7 +558,10 @@ def wires_and_poles():
 def city():
     g = Mesh("City")
     rng = random.Random(11)
-    g.poly([(-260, -260, -46), (260, -260, -46), (260, 260, -46), (-260, 260, -46)], "Streets")
+    for i in range(-3, 3):  # in tiles, reaching past the fog
+        for j in range(-3, 3):
+            x, y = i * 140, j * 140
+            g.poly([(x, y, -46), (x + 140, y, -46), (x + 140, y + 140, -46), (x, y + 140, -46)], "Streets")
     placed = [(-48, -18, 30, 50)]  # keep clear of the arena
     for ring, count in ((62, 13), (100, 20), (150, 26)):
         for i in range(count):
@@ -654,11 +657,46 @@ def christmas():
     return g
 
 
+def sky():
+    """A 360 degree sky in the layout of Unity's panoramic skybox: soft clouds on a flat layer, so they shrink towards the horizon."""
+    h, w = 1024, 2048
+    lon = (0.5 - (np.arange(w) + 0.5) / w) * math.tau
+    lat = (0.5 - (np.arange(h) + 0.5) / h) * math.pi
+    y = np.sin(lat)[:, None] * np.ones((1, w))
+    x, z = np.cos(lat)[:, None] * np.cos(lon), np.cos(lat)[:, None] * np.sin(lon)
+    stops = [(-0.05, "93A9BA"), (0.0, "C3D3DE"), (0.10, "A3C2DC"), (0.32, "6C9FD0"), (1.0, "3B6FB0")] if not SNOW else \
+            [(-0.05, "7D5A62"), (0.0, "D98F6E"), (0.07, "BD7F80"), (0.2, "7C6A92"), (0.5, "3D4577"), (1.0, "1F2850")]
+    at = [a for a, _ in stops]
+    c = np.stack([np.interp(y, at, [hexcol(q)[k] for _, q in stops]) for k in range(3)], axis=2)
+    sun = np.array([0.55, 0.95, 0.75] if not SNOW else [1, 0.28, 0.5])
+    sun = sun / np.linalg.norm(sun)
+    near = np.clip(x * sun[0] + y * sun[1] + z * sun[2], 0, 1)
+    c = mix(c, hexcol("FFF3DC" if not SNOW else "FFB27A"), near ** 24 * 0.35 + near ** 900 * 0.9)
+    n = 1024
+    puffs = noise(n, 0.2, 61, rough=3.4) * 0.8 + noise(n, 0.05, 62, rough=3) * 0.2
+
+    def layer(size, shift=0.0):
+        k = size / (np.maximum(y, 0) + 0.22)
+        u, v = ((x * k + 0.37 + shift) % 1) * n, ((z * k * 1.7 + 0.61 + shift) % 1) * n
+        u0, v0 = u.astype(int), v.astype(int)
+        fu, fv = u - u0, v - v0
+        u0, v0, u1, v1 = u0 % n, v0 % n, (u0 + 1) % n, (v0 + 1) % n
+        return (puffs[v0, u0] * (1 - fu) + puffs[v0, u1] * fu) * (1 - fv) + (puffs[v1, u0] * (1 - fu) + puffs[v1, u1] * fu) * fv
+    a = layer(0.3)
+    cover = np.clip((a - 0.5) * 2.6, 0, 1)
+    cover = cover * cover * (3 - 2 * cover) * np.clip((y - 0.02) * 6, 0, 1)
+    shade = np.clip((a - layer(0.3, 0.02)) * 4 + 0.7, 0, 1)
+    lit, dark = ("FFFFFF", "B4C2D2") if not SNOW else ("D9948A", "5F5580")
+    cloud = mix(np.ones_like(c) * hexcol(dark), hexcol(lit), shade)
+    save("Sky", mix(c, cloud, cover * (0.8 if not SNOW else 0.55)))
+
+
 def build(theme):
     global SNOW
     SNOW = theme == "xmas"
     WIRES.clear()
     PERCHES.clear()
+    POLES.clear()
     textures()
     parts = [main_building(), railings(), equipment(), neighbour_west(), neighbour_north(), wires_and_poles(), city()]
     if SNOW:
@@ -675,7 +713,7 @@ if __name__ == "__main__":
     for o in made:
         print("TRIANGLES", o.name, kit.triangles(o))
     print("TOTAL", sum(kit.triangles(o) for o in made), "materials", len(kit.MATERIALS))
-    with open(os.path.join(kit.OUT, "perches.json"), "w") as f:
-        json.dump(PERCHES, f)
+    sky()
+    kit.describe("Rooftop", perches=[{"kind": p["kind"], "points": kit.unity(p["points"])} for p in PERCHES], poles=[{"kind": "pole", "points": kit.unity(p)} for p in POLES])
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(kit.OUT, "Rooftop.blend"))
     kit.export(os.path.join(kit.OUT, "Rooftop.fbx"), made)

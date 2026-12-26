@@ -13,5 +13,7 @@ MonoBehaviour:
   m_Name: Maps
   m_EditorClassIdentifier: Assembly-CSharp::MapCatalog
   maps:
-  - displayName: Christmas Market
-    sceneName: XmasMarket
+  - displayName: Christmas
+    sceneName: RooftopXmas
+  - displayName: Daytime
+    sceneName: RooftopDay

@@ -10,3 +10,8 @@
 *.fbx binary
 *.png binary
 *.blend binary
+# Unity writes these as binary, whatever the serialization setting says.
+LightingData.asset binary
+*.exr binary
+*.jpg binary
+*.blend1 binary

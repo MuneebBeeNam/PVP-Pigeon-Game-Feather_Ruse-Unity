@@ -1,5 +1,10 @@
 # Networking decisions
 
+> The figures below were measured on the old market game. Since then movement has gained height, and each joined player
+> flies their own bird and reports to the host. First reading while flying: 1.1 KB/s down and 0.6 KB/s up (direct, two
+> players). This page will be measured again once shooting is in.
+
+
 **Stack:** Netcode for GameObjects 3.3.1 on Unity Transport 6.7.0, started by Multiplayer Services 2.6.0
 (versions from `Packages/manifest.json` and `packages-lock.json`, Unity 6000.7.1f1).
 **Topology:** one player hosts through a relay. Up to 8 players, 30 ticks a second.

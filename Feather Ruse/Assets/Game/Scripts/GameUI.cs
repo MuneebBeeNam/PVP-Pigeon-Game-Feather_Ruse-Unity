@@ -22,14 +22,13 @@ public class GameUI : MonoBehaviour
     Sprite rounded, circle;
     RectTransform safe;
     GameObject title, busy, hud, touch, menu, results, startButton, codeBox;
-    TMP_Text busyText, notice, timer, goal, carry, scores, toast, resultsTitle, resultsList, codeText, resultsWait;
+    TMP_Text busyText, notice, timer, goal, scores, toast, resultsTitle, resultsList, codeText, resultsWait;
     TMP_InputField nameField, codeField;
-    Image shotReady, fade;
+    Image energy, fade;
+    readonly List<Image> mapButtons = new();
     CanvasGroup toastGroup;
     Button again;
     float toastUntil, fadeLevel = 1f;
-    int lastCarry;
-    Bird lastBird;
     MatchState lastState;
     MatchManager match;
     bool working;
@@ -58,7 +57,6 @@ public class GameUI : MonoBehaviour
     {
         match = m;
         lastState = m.State.Value;
-        m.Happened += OnHappened;
     }
 
     // ------------------------------------------------------------ flow
@@ -87,7 +85,7 @@ public class GameUI : MonoBehaviour
         working = false;
     }
 
-    public void PlayPractice() => Run("Setting up the market...", () => { OnlineSession.Practice(); return Task.CompletedTask; });
+    public void PlayPractice() => Run("Setting up the rooftop...", () => { OnlineSession.Practice(); return Task.CompletedTask; });
     public void PlayQuick() => Run("Finding a match...", OnlineSession.QuickMatchAsync);
     public void PlayHost() => Run("Opening a private match...", OnlineSession.HostAsync);
 
@@ -146,7 +144,7 @@ public class GameUI : MonoBehaviour
     void Update()
     {
         fadeLevel = Mathf.MoveTowards(fadeLevel, 0f, Time.unscaledDeltaTime / 0.3f);
-        fade.color = Palette.Night.Alpha(fadeLevel);
+        fade.color = Palette.Ink.Alpha(fadeLevel);
         fade.enabled = fadeLevel > 0f;
 
         PlayerAgent me = PlayerAgent.Local;
@@ -158,7 +156,6 @@ public class GameUI : MonoBehaviour
         if (state != lastState)
         {
             lastState = state;
-            if (state == MatchState.Playing) Toast("Steal presents. Peck at a sled to bank them.");
             if (state == MatchState.Ended) GameAudio.Play(Sfx.Finish);
         }
         if (touch.activeSelf != TouchControls) touch.SetActive(TouchControls);
@@ -169,20 +166,12 @@ public class GameUI : MonoBehaviour
         codeText.text = OnlineSession.Code;
         int left = Mathf.CeilToInt(match.SecondsLeft);
         timer.text = state == MatchState.Playing ? $"{left / 60}:{left % 60:00}" : state == MatchState.Lobby ? "Warm-up" : "Time!";
-        timer.color = state == MatchState.Playing && left <= 20 ? Palette.Gold : Palette.Snow;
+        timer.color = state == MatchState.Playing && left <= 20 ? Palette.Amber : Palette.Text;
         goal.text = state == MatchState.Lobby
             ? host ? "Start when everyone is in" : "Waiting for the host to start"
-            : me.Carrying > 0 ? "Bank your presents at a sled" : "Steal presents and stay hidden";
-        carry.text = $"Presents {me.Carrying}/{MatchManager.MaxCarry}";
-        shotReady.fillAmount = me.ShotReady01;
-
-        if (me.Carrying > lastCarry) GameAudio.Play(Sfx.Steal);
-        lastCarry = me.Carrying;
-        if (me.Bird != lastBird)
-        {
-            if (lastBird != null && state == MatchState.Playing) Toast("New disguise. Blend in.");
-            lastBird = me.Bird;
-        }
+            : "Hold Flap to climb, let go to land";
+        energy.fillAmount = me.Bird.Energy;
+        energy.color = Color.Lerp(Palette.Rust, Palette.Text, me.Bird.Energy * 3f);
 
         List<ScoreEntry> ranked = Ranked();
         scores.text = Table(ranked.Take(4), me.OwnerClientId);
@@ -193,7 +182,7 @@ public class GameUI : MonoBehaviour
         if (!ended) return;
         bool won = ranked.Count > 0 && ranked[0].Id == me.OwnerClientId;
         bool tie = ranked.Count > 1 && ranked[0].Score == ranked[1].Score;
-        resultsTitle.text = tie ? "Too close to call" : won ? "You ruled the roost!" : $"{ranked[0].Name} wins";
+        resultsTitle.text = tie ? "Too close to call" : won ? "You rule the roost" : $"{ranked[0].Name} wins";
         resultsList.text = Table(ranked, me.OwnerClientId);
         again.gameObject.SetActive(host);
         resultsWait.gameObject.SetActive(!host);
@@ -209,23 +198,13 @@ public class GameUI : MonoBehaviour
     static string Table(IEnumerable<ScoreEntry> entries, ulong mine)
     {
         var sb = new StringBuilder();
-        string gold = ColorUtility.ToHtmlStringRGB(Palette.Gold);
+        string gold = ColorUtility.ToHtmlStringRGB(Palette.Amber);
         foreach (ScoreEntry e in entries)
         {
             string line = $"{e.Name}<pos=78%>{e.Score}";
             sb.AppendLine(e.Id == mine ? $"<color=#{gold}>{line}</color>" : line);
         }
         return sb.ToString();
-    }
-
-    void OnHappened(MatchEvent what, string who, string other)
-    {
-        switch (what)
-        {
-            case MatchEvent.Banked: Toast($"{who} banked presents"); GameAudio.Play(Sfx.Bank); break;
-            case MatchEvent.Unmasked: Toast($"{who} unmasked {other}!"); GameAudio.Play(Sfx.Unmask); break;
-            case MatchEvent.HitInnocent: Toast($"{who} hit an innocent bird and is exposed"); GameAudio.Play(Sfx.Oops); break;
-        }
     }
 
     void Toast(string text)
@@ -267,29 +246,48 @@ public class GameUI : MonoBehaviour
     {
         RectTransform t = Stretch("Title", safe);
         title = t.gameObject;
-        RectTransform panel = Panel(t, new Vector2(0f, 0.5f), new Vector2(80, 0), new Vector2(700, 940), Palette.Night.Alpha(0.8f));
+        RectTransform panel = Panel(t, new Vector2(0f, 0.5f), new Vector2(80, 0), new Vector2(700, 940), Palette.Ink.Alpha(0.8f));
         panel.pivot = new Vector2(0f, 0.5f);
 
-        Label(panel, "Feather Ruse", 104, Palette.Gold, new Vector2(0, 372), new Vector2(640, 130), FontStyles.Bold);
-        Label(panel, "Hide in the flock. Steal the presents.", 32, Palette.Snow, new Vector2(0, 290), new Vector2(640, 50));
+        Label(panel, "Feather Ruse", 104, Palette.Amber, new Vector2(0, 372), new Vector2(640, 130), FontStyles.Bold);
+        Label(panel, "Armed pigeons. One rooftop.", 32, Palette.Text, new Vector2(0, 290), new Vector2(640, 50));
 
         nameField = Field(panel, "Your name", new Vector2(0, 200), new Vector2(580, 84), 12);
         nameField.text = PlayerProfile.Name;
-        MakeButton(panel, "Quick match", Palette.Berry, new Vector2(0, 88), new Vector2(580, 108), PlayQuick, 46);
-        MakeButton(panel, "Play with friends", Palette.Pine, new Vector2(0, -36), new Vector2(580, 96), PlayHost);
-        codeField = Field(panel, "Match code", new Vector2(-105, -152), new Vector2(370, 92), 8);
+        MapCatalog.Map[] maps = GameBoot.Instance.Catalog.maps;
+        for (int i = 0; i < maps.Length; i++)
+        {
+            int index = i;
+            float width = (580f - 16f * (maps.Length - 1)) / maps.Length;
+            Button b = MakeButton(panel, maps[i].displayName, Palette.Slate, new Vector2(-290f + width / 2f + i * (width + 16f), 106), new Vector2(width, 76), () => PickMap(index), 32);
+            mapButtons.Add((Image)b.targetGraphic);
+        }
+        PickMap(GameBoot.Instance.ChosenMap);
+        MakeButton(panel, "Quick match", Palette.Rust, new Vector2(0, 0), new Vector2(580, 104), PlayQuick, 46);
+        MakeButton(panel, "Play with friends", Palette.Steel, new Vector2(0, -112), new Vector2(580, 88), PlayHost);
+        codeField = Field(panel, "Match code", new Vector2(-105, -212), new Vector2(370, 88), 8);
         codeField.characterValidation = TMP_InputField.CharacterValidation.Alphanumeric;
-        MakeButton(panel, "Join", Palette.Teal, new Vector2(192, -152), new Vector2(196, 92), () => PlayJoin(codeField.text));
-        MakeButton(panel, "Practice offline", Palette.Dusk, new Vector2(0, -268), new Vector2(580, 92), PlayPractice);
-        notice = Label(panel, "", 28, Palette.Gold, new Vector2(0, -386), new Vector2(600, 110));
+        MakeButton(panel, "Join", Palette.Steel, new Vector2(192, -212), new Vector2(196, 88), () => PlayJoin(codeField.text));
+        MakeButton(panel, "Practice offline", Palette.Slate, new Vector2(0, -312), new Vector2(580, 88), PlayPractice);
+        notice = Label(panel, "", 28, Palette.Amber, new Vector2(0, -410), new Vector2(600, 90));
+    }
+
+    void PickMap(int index)
+    {
+        GameBoot.Instance.ChosenMap = index;
+        for (int i = 0; i < mapButtons.Count; i++)
+        {
+            mapButtons[i].color = i == index ? Palette.Amber : Palette.Slate;
+            mapButtons[i].GetComponentInChildren<TMP_Text>().color = i == index ? Palette.Ink : Palette.Text;
+        }
     }
 
     void BuildBusy()
     {
         RectTransform t = Stretch("Busy", safe);
         busy = t.gameObject;
-        RectTransform panel = Panel(t, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(800, 170), Palette.Night.Alpha(0.85f));
-        busyText = Label(panel, "", 46, Palette.Snow, Vector2.zero, new Vector2(760, 150));
+        RectTransform panel = Panel(t, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(800, 170), Palette.Ink.Alpha(0.85f));
+        busyText = Label(panel, "", 46, Palette.Text, Vector2.zero, new Vector2(760, 150));
     }
 
     void BuildHud()
@@ -297,40 +295,34 @@ public class GameUI : MonoBehaviour
         RectTransform t = Stretch("Hud", safe);
         hud = t.gameObject;
 
-        RectTransform top = Panel(t, new Vector2(0.5f, 1f), new Vector2(0, -86), new Vector2(640, 132), Palette.Night.Alpha(0.6f));
-        timer = Label(top, "", 60, Palette.Snow, new Vector2(0, 24), new Vector2(600, 70), FontStyles.Bold);
-        goal = Label(top, "", 30, Palette.Snow, new Vector2(0, -34), new Vector2(620, 44));
+        RectTransform top = Panel(t, new Vector2(0.5f, 1f), new Vector2(0, -86), new Vector2(640, 132), Palette.Ink.Alpha(0.6f));
+        timer = Label(top, "", 60, Palette.Text, new Vector2(0, 24), new Vector2(600, 70), FontStyles.Bold);
+        goal = Label(top, "", 30, Palette.Text, new Vector2(0, -34), new Vector2(620, 44));
 
-        RectTransform board = Panel(t, new Vector2(0f, 1f), new Vector2(214, -134), new Vector2(380, 228), Palette.Night.Alpha(0.6f));
-        scores = Label(board, "", 32, Palette.Snow, new Vector2(0, -4), new Vector2(330, 196));
+        RectTransform board = Panel(t, new Vector2(0f, 1f), new Vector2(214, -134), new Vector2(380, 228), Palette.Ink.Alpha(0.6f));
+        scores = Label(board, "", 32, Palette.Text, new Vector2(0, -4), new Vector2(330, 196));
         scores.alignment = TextAlignmentOptions.TopLeft;
 
-        RectTransform bag = Panel(t, new Vector2(0.5f, 0f), new Vector2(0, 62), new Vector2(330, 80), Palette.Night.Alpha(0.6f));
-        carry = Label(bag, "", 36, Palette.Snow, Vector2.zero, new Vector2(310, 70), FontStyles.Bold);
+        // Wing energy sits by the flap thumb on phones and works as a plain bar everywhere.
+        RectTransform bar = Panel(t, new Vector2(0.5f, 0f), new Vector2(0, 56), new Vector2(420, 26), Palette.Ink.Alpha(0.6f));
+        energy = Picture(bar, "Energy", Texture2DSprite(), Palette.Text);
+        Place(energy.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(404, 10));
+        energy.type = Image.Type.Filled;
+        energy.fillMethod = Image.FillMethod.Horizontal;
 
-        RectTransform banner = Panel(t, new Vector2(0.5f, 1f), new Vector2(0, -206), new Vector2(900, 74), Palette.Night.Alpha(0.75f));
+        RectTransform banner = Panel(t, new Vector2(0.5f, 1f), new Vector2(0, -206), new Vector2(900, 74), Palette.Ink.Alpha(0.75f));
         toastGroup = banner.gameObject.AddComponent<CanvasGroup>();
         toastGroup.alpha = 0f;
         toastGroup.blocksRaycasts = false;
-        toast = Label(banner, "", 38, Palette.Snow, Vector2.zero, new Vector2(860, 60), FontStyles.Bold);
+        toast = Label(banner, "", 38, Palette.Text, Vector2.zero, new Vector2(860, 60), FontStyles.Bold);
 
-        Image dot = Picture(t, "Reticle", circle, Palette.Snow.Alpha(0.9f));
-        Place(dot.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(12, 12));
-        Image track = Picture(t, "ShotTrack", Ring(), Palette.Night.Alpha(0.5f));
-        Place(track.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(60, 60));
-        shotReady = Picture(t, "ShotReady", track.sprite, Palette.Gold);
-        Place(shotReady.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(60, 60));
-        shotReady.type = Image.Type.Filled;
-        shotReady.fillMethod = Image.FillMethod.Radial360;
-        shotReady.fillOrigin = (int)Image.Origin360.Top;
+        MakeButton(t, "Menu", Palette.Slate, new Vector2(-120, -72), new Vector2(180, 84), () => ToggleMenu(true), 34, new Vector2(1f, 1f));
 
-        MakeButton(t, "Menu", Palette.Dusk, new Vector2(-120, -72), new Vector2(180, 84), () => ToggleMenu(true), 34, new Vector2(1f, 1f));
-
-        RectTransform code = Panel(t, new Vector2(1f, 1f), new Vector2(-210, -200), new Vector2(360, 136), Palette.Night.Alpha(0.75f));
+        RectTransform code = Panel(t, new Vector2(1f, 1f), new Vector2(-210, -200), new Vector2(360, 136), Palette.Ink.Alpha(0.75f));
         codeBox = code.gameObject;
-        Label(code, "Match code", 26, Palette.Snow, new Vector2(0, 38), new Vector2(340, 36));
-        codeText = Label(code, "", 56, Palette.Gold, new Vector2(0, -18), new Vector2(340, 70), FontStyles.Bold);
-        startButton = MakeButton(t, "Start match", Palette.Berry, new Vector2(0, 176), new Vector2(420, 110), StartMatch, 46, new Vector2(0.5f, 0f)).gameObject;
+        Label(code, "Match code", 26, Palette.Text, new Vector2(0, 38), new Vector2(340, 36));
+        codeText = Label(code, "", 56, Palette.Amber, new Vector2(0, -18), new Vector2(340, 70), FontStyles.Bold);
+        startButton = MakeButton(t, "Start match", Palette.Rust, new Vector2(0, 176), new Vector2(420, 110), StartMatch, 46, new Vector2(0.5f, 0f)).gameObject;
 
         BuildTouch(t);
     }
@@ -339,9 +331,9 @@ public class GameUI : MonoBehaviour
     {
         RectTransform t = Stretch("Touch", parent);
         touch = t.gameObject;
-        Image pad = Picture(t, "StickBase", circle, Palette.Night.Alpha(0.45f));
+        Image pad = Picture(t, "StickBase", circle, Palette.Ink.Alpha(0.45f));
         Place(pad.rectTransform, Vector2.zero, new Vector2(250, 250), new Vector2(320, 320));
-        Image knob = Picture(pad.transform, "Stick", circle, Palette.Snow.Alpha(0.85f), true);
+        Image knob = Picture(pad.transform, "Stick", circle, Palette.Text.Alpha(0.85f), true);
         Place(knob.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(150, 150));
         // The stick reads its control path when it is enabled.
         knob.gameObject.SetActive(false);
@@ -350,11 +342,10 @@ public class GameUI : MonoBehaviour
         stick.movementRange = 105;
         knob.gameObject.SetActive(true);
 
-        Round(t, "Throw", Palette.Berry, new Vector2(-190, 330), 220).Down = () => PlayerControls.Instance.Shoot();
-        Round(t, "Peck", Palette.Pine, new Vector2(-400, 190), 200).Down = () => PlayerControls.Instance.Peck();
-        HoldButton dash = Round(t, "Dash", Palette.Dusk, new Vector2(-170, 120), 160);
-        dash.Down = () => PlayerControls.Instance.SprintHeld = true;
-        dash.Up = () => { if (PlayerControls.Instance != null) PlayerControls.Instance.SprintHeld = false; };
+        HoldButton flap = Round(t, "Flap", Palette.Steel, new Vector2(-210, 230), 250);
+        flap.Down = () => PlayerControls.Instance.FlapHeld = true;
+        flap.Up = () => { if (PlayerControls.Instance != null) PlayerControls.Instance.FlapHeld = false; };
+        Round(t, "Peck", Palette.Slate, new Vector2(-430, 150), 150).Down = () => PlayerControls.Instance.Peck();
         touch.SetActive(TouchControls);
     }
 
@@ -362,9 +353,9 @@ public class GameUI : MonoBehaviour
     {
         RectTransform t = Stretch("Menu", root);
         menu = t.gameObject;
-        t.gameObject.AddComponent<Image>().color = Palette.Night.Alpha(0.6f);
-        RectTransform p = Panel(t, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(760, 800), Palette.Night.Alpha(0.92f));
-        Label(p, "Menu", 68, Palette.Gold, new Vector2(0, 320), new Vector2(700, 90), FontStyles.Bold);
+        t.gameObject.AddComponent<Image>().color = Palette.Ink.Alpha(0.6f);
+        RectTransform p = Panel(t, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(760, 800), Palette.Ink.Alpha(0.92f));
+        Label(p, "Menu", 68, Palette.Amber, new Vector2(0, 320), new Vector2(700, 90), FontStyles.Bold);
         MakeSlider(p, "Music", 200, GameAudio.MusicVolume, 0f, 1f, v => GameAudio.MusicVolume = v);
         MakeSlider(p, "Sounds", 90, GameAudio.SfxVolume, 0f, 1f, v => GameAudio.SfxVolume = v);
         MakeSlider(p, "Look speed", -20, PlayerPrefs.GetFloat("look", 1f), 0.4f, 2f, v =>
@@ -372,8 +363,8 @@ public class GameUI : MonoBehaviour
             PlayerPrefs.SetFloat("look", v);
             if (PlayerControls.Instance != null) PlayerControls.Instance.LookSensitivity = v;
         });
-        MakeButton(p, "Resume", Palette.Pine, new Vector2(0, -160), new Vector2(560, 104), () => ToggleMenu(false));
-        MakeButton(p, "Leave match", Palette.Berry, new Vector2(0, -290), new Vector2(560, 104), Leave);
+        MakeButton(p, "Resume", Palette.Steel, new Vector2(0, -160), new Vector2(560, 104), () => ToggleMenu(false));
+        MakeButton(p, "Leave match", Palette.Rust, new Vector2(0, -290), new Vector2(560, 104), Leave);
         menu.SetActive(false);
     }
 
@@ -381,14 +372,14 @@ public class GameUI : MonoBehaviour
     {
         RectTransform t = Stretch("Results", root);
         results = t.gameObject;
-        t.gameObject.AddComponent<Image>().color = Palette.Night.Alpha(0.55f);
-        RectTransform p = Panel(t, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(860, 880), Palette.Night.Alpha(0.92f));
-        resultsTitle = Label(p, "", 68, Palette.Gold, new Vector2(0, 350), new Vector2(800, 100), FontStyles.Bold);
-        resultsList = Label(p, "", 42, Palette.Snow, new Vector2(0, 60), new Vector2(620, 440));
+        t.gameObject.AddComponent<Image>().color = Palette.Ink.Alpha(0.55f);
+        RectTransform p = Panel(t, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(860, 880), Palette.Ink.Alpha(0.92f));
+        resultsTitle = Label(p, "", 68, Palette.Amber, new Vector2(0, 350), new Vector2(800, 100), FontStyles.Bold);
+        resultsList = Label(p, "", 42, Palette.Text, new Vector2(0, 60), new Vector2(620, 440));
         resultsList.alignment = TextAlignmentOptions.TopLeft;
-        again = MakeButton(p, "Play again", Palette.Pine, new Vector2(0, -240), new Vector2(560, 104), StartMatch);
-        resultsWait = Label(p, "Waiting for the host", 36, Palette.Snow, new Vector2(0, -240), new Vector2(600, 60));
-        MakeButton(p, "Leave", Palette.Dusk, new Vector2(0, -362), new Vector2(560, 92), Leave);
+        again = MakeButton(p, "Play again", Palette.Steel, new Vector2(0, -240), new Vector2(560, 104), StartMatch);
+        resultsWait = Label(p, "Waiting for the host", 36, Palette.Text, new Vector2(0, -240), new Vector2(600, 60));
+        MakeButton(p, "Leave", Palette.Slate, new Vector2(0, -362), new Vector2(560, 92), Leave);
         results.SetActive(false);
     }
 
@@ -450,7 +441,7 @@ public class GameUI : MonoBehaviour
         Image img = Picture(parent, text, rounded, color, true);
         img.type = Image.Type.Sliced;
         Place(img.rectTransform, anchor ?? new Vector2(0.5f, 0.5f), at, size);
-        Label(img.transform, text, font, Palette.Snow, Vector2.zero, size - new Vector2(30, 16), FontStyles.Bold);
+        Label(img.transform, text, font, Palette.Text, Vector2.zero, size - new Vector2(30, 16), FontStyles.Bold);
         Button b = img.gameObject.AddComponent<Button>();
         b.onClick.AddListener(() => click());
         return b;
@@ -460,13 +451,13 @@ public class GameUI : MonoBehaviour
     {
         Image img = Picture(parent, text, circle, color.Alpha(0.88f), true);
         Place(img.rectTransform, new Vector2(1f, 0f), at, new Vector2(size, size));
-        Label(img.transform, text, size * 0.21f, Palette.Snow, Vector2.zero, new Vector2(size - 24, size * 0.4f), FontStyles.Bold);
+        Label(img.transform, text, size * 0.21f, Palette.Text, Vector2.zero, new Vector2(size - 24, size * 0.4f), FontStyles.Bold);
         return img.gameObject.AddComponent<HoldButton>();
     }
 
     TMP_InputField Field(Transform parent, string hint, Vector2 at, Vector2 size, int limit)
     {
-        Image img = Picture(parent, hint, rounded, Palette.Snow, true);
+        Image img = Picture(parent, hint, rounded, Palette.Text, true);
         img.type = Image.Type.Sliced;
         Place(img.rectTransform, new Vector2(0.5f, 0.5f), at, size);
         img.gameObject.SetActive(false);
@@ -483,31 +474,31 @@ public class GameUI : MonoBehaviour
             l.rectTransform.anchorMax = Vector2.one;
             return l;
         }
-        TMP_Text placeholder = Line(hint, Palette.Dusk.Alpha(0.75f));
-        TMP_Text text = Line("", Palette.Night);
+        TMP_Text placeholder = Line(hint, Palette.Slate.Alpha(0.75f));
+        TMP_Text text = Line("", Palette.Ink);
         var f = img.gameObject.AddComponent<TMP_InputField>();
         f.textViewport = area;
         f.textComponent = text;
         f.placeholder = placeholder;
         f.characterLimit = limit;
         f.customCaretColor = true;
-        f.caretColor = Palette.Night;
+        f.caretColor = Palette.Ink;
         img.gameObject.SetActive(true);
         return f;
     }
 
     void MakeSlider(Transform parent, string text, float y, float value, float min, float max, Action<float> changed)
     {
-        TMP_Text l = Label(parent, text, 38, Palette.Snow, new Vector2(-210, y), new Vector2(260, 60));
+        TMP_Text l = Label(parent, text, 38, Palette.Text, new Vector2(-210, y), new Vector2(260, 60));
         l.alignment = TextAlignmentOptions.MidlineLeft;
-        Image track = Picture(parent, text, rounded, Palette.Dusk, true);
+        Image track = Picture(parent, text, rounded, Palette.Slate, true);
         track.type = Image.Type.Sliced;
         track.pixelsPerUnitMultiplier = 2f;
         Place(track.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(130, y), new Vector2(390, 30));
         RectTransform area = Stretch("Area", track.transform);
         area.offsetMin = new Vector2(30, 0);
         area.offsetMax = new Vector2(-30, 0);
-        Image knob = Picture(area, "Knob", circle, Palette.Gold, true);
+        Image knob = Picture(area, "Knob", circle, Palette.Amber, true);
         knob.rectTransform.sizeDelta = new Vector2(72, 42);
         var s = track.gameObject.AddComponent<Slider>();
         s.handleRect = knob.rectTransform;
@@ -519,6 +510,8 @@ public class GameUI : MonoBehaviour
         changed(value);
     }
 
+    static Sprite Texture2DSprite() => Sprite.Create(Texture2D.whiteTexture, new Rect(0, 0, 4, 4), new Vector2(0.5f, 0.5f));
+
     static Sprite Shape(int size, float radius)
     {
         return Draw(size, (x, y) =>
@@ -528,8 +521,6 @@ public class GameUI : MonoBehaviour
             return radius - q.magnitude;
         }, Vector4.one * Mathf.Min(radius, size / 2f - 1f));
     }
-
-    static Sprite Ring() => Draw(128, (x, y) => 7f - Mathf.Abs(new Vector2(x - 64f, y - 64f).magnitude - 55f), Vector4.zero);
 
     static Sprite Draw(int size, Func<float, float, float> inside, Vector4 border)
     {

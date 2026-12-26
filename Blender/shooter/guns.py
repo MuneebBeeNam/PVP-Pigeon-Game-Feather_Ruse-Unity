@@ -170,3 +170,10 @@ if __name__ == "__main__":
         print("TRIANGLES", o.name, kit.triangles(o))
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(kit.OUT, "Guns.blend"))
     kit.export(os.path.join(kit.OUT, "Guns.fbx"), made)
+    # The muzzle is the middle of the vertices at the very front.
+    tips = []
+    for o in made:
+        front = min(v.co.y for v in o.data.vertices)
+        ring = [v.co for v in o.data.vertices if v.co.y < front + 0.004]
+        tips.append({"kind": o.name, "points": kit.unity([(0, front, sum(c.z for c in ring) / len(ring))])})
+    kit.describe("Guns", muzzles=tips)

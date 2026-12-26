@@ -46,7 +46,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
-  GlobalObjectIdHash: 1978949774
+  GlobalObjectIdHash: 2427593825
   InScenePlacedSourceGlobalObjectIdHash: 0
   GhostObject: {fileID: 0}
   HasGhost: 0
@@ -79,11 +79,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::MatchManager
   ShowTopMostFoldoutHeaderGroup: 1
   birdPrefab: {fileID: 3979205832719550323, guid: 72016b8c4de014047909405488d864db, type: 3}
-  presentPrefab: {fileID: 7268711845228809888, guid: cc6f7c31fd1534c4db6730bc12731c4d, type: 3}
-  flockSize: 30
-  presentCount: 9
+  birdCount: 20
   minAgents: 4
-  matchSeconds: 240
+  matchSeconds: 300
   Scores:
     UpdateTraits:
       MinSecondsBetweenUpdates: 0

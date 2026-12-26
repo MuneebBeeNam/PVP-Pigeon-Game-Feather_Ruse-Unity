@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Unity.Cinemachine;
 using Unity.Netcode;
@@ -12,36 +14,84 @@ using UnityEngine.InputSystem.UI;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
+using Object = UnityEngine.Object;
 
 /// <summary>
-/// Builds materials, prefabs, the Christmas map and the core scene from the Blender models.
+/// Builds materials, prefabs, both rooftop maps and the core scene from the Blender art.
 /// Rebuilding overwrites those generated assets, so make hand edits in new scenes or prefabs, or here.
 /// </summary>
 public static class ProjectBuilder
 {
-    const string Models = "Assets/Art/Models/", Mats = "Assets/Art/Materials/", Prefabs = "Assets/Game/Prefabs/";
-    const string CoreScene = "Assets/Game/Scenes/Core.unity", XmasScene = "Assets/Game/Scenes/XmasMarket.unity";
+    const string Art = "Assets/Art/Shooter/", Mats = Art + "Materials/", Prefabs = "Assets/Game/Prefabs/", Scenes = "Assets/Game/Scenes/", Data = "Assets/Game/Data/";
+    const string CoreScene = Scenes + "Core.unity";
     const string Actions = "Assets/InputSystem_Actions.inputactions";
 
-    static Material palette, glow;
+    /// <summary>What differs between the two versions of the rooftop.</summary>
+    class Theme
+    {
+        public string Name, Title;
+        public bool Snow;
+        public Vector3 Sun;
+        public Color SunColor, Fog;
+        public float SunPower, SkyPower, FogStart, FogEnd;
+    }
+
+    static readonly Theme[] Themes =
+    {
+        new() { Name = "Xmas", Title = "Christmas", Snow = true, Sun = new Vector3(1f, 0.42f, 0.5f), SunColor = new Color(1f, 0.6f, 0.42f), SunPower = 1.3f, SkyPower = 1.25f,
+            Fog = Hex("7D5A62"), FogStart = 60f, FogEnd = 400f },
+        new() { Name = "Day", Title = "Daytime", Sun = new Vector3(0.55f, 0.95f, 0.75f), SunColor = new Color(1f, 0.94f, 0.84f), SunPower = 2.1f, SkyPower = 1.05f,
+            Fog = Hex("93A9BA"), FogStart = 80f, FogEnd = 420f },
+    };
 
     [MenuItem("Feather Ruse/Rebuild Everything")]
     public static void BuildAll()
     {
-        foreach (string dir in new[] { "Assets/Art/Materials", "Assets/Game/Prefabs", "Assets/Game/Scenes", "Assets/Game/Data" })
-            if (!AssetDatabase.IsValidFolder(dir))
-                AssetDatabase.CreateFolder(dir[..dir.LastIndexOf('/')], dir[(dir.LastIndexOf('/') + 1)..]);
-        BuildMaterials();
+        BuildGame();
+        BuildMaps();
+        EditorSceneManager.OpenScene(CoreScene);
+    }
+
+    /// <summary>Prefabs and the core scene. Quick.</summary>
+    [MenuItem("Feather Ruse/Rebuild Game")]
+    public static void BuildGame()
+    {
+        Folders();
+        NameLayers();
         BuildInput();
         GameObject bird = BuildBird();
-        GameObject present = BuildPresent();
-        GameObject match = BuildMatch(bird, present);
+        GameObject match = BuildMatch(bird);
         GameObject player = BuildPlayer();
-        BuildXmasMap();
-        BuildCore(new[] { bird, present, match, player }, match, player);
-        EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(CoreScene, true), new EditorBuildSettingsScene(XmasScene, true) };
+        BuildCore(new[] { bird, match, player }, match, player);
+        EditorBuildSettings.scenes = new[] { CoreScene }.Concat(Themes.Select(t => Scenes + "Rooftop" + t.Name + ".unity"))
+            .Select(p => new EditorBuildSettingsScene(p, true)).ToArray();
         ConfigurePlayer();
         AssetDatabase.SaveAssets();
+    }
+
+    /// <summary>Both rooftops, including the light bake.</summary>
+    [MenuItem("Feather Ruse/Rebuild Maps")]
+    public static void BuildMaps()
+    {
+        foreach (Theme t in Themes) BuildMap(t.Name);
+    }
+
+    static void Folders()
+    {
+        foreach (string path in new[] { Mats, Prefabs, Scenes, Data })
+        {
+            string dir = path.TrimEnd('/');
+            if (!AssetDatabase.IsValidFolder(dir)) AssetDatabase.CreateFolder(dir[..dir.LastIndexOf('/')], dir[(dir.LastIndexOf('/') + 1)..]);
+        }
+    }
+
+    static void NameLayers()
+    {
+        var tags = new SerializedObject(AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/TagManager.asset")[0]);
+        SerializedProperty layers = tags.FindProperty("layers");
+        layers.GetArrayElementAtIndex(Layers.Bird).stringValue = "Bird";
+        layers.GetArrayElementAtIndex(Layers.Fence).stringValue = "Fence";
+        tags.ApplyModifiedPropertiesWithoutUndo();
     }
 
     static void ConfigurePlayer()
@@ -65,46 +115,66 @@ public static class ProjectBuilder
 
     // ------------------------------------------------------------ materials and input
 
-    static Material Mat(string name, string shader, System.Action<Material> setup)
+    // The files Blender writes next to each model.
+    [Serializable] class Spec { public string name, texture, color, glowTexture, glowColor; public float smooth, metal, glow; }
+    [Serializable] class Line { public string kind; public float[] points; }
+    [Serializable] class Sheet { public Spec[] materials; public Line[] perches, poles, muzzles; }
+
+    static Sheet Read(string path) => JsonUtility.FromJson<Sheet>(File.ReadAllText(Art + path));
+
+    static Vector3[] Points(Line l) => Enumerable.Range(0, l.points.Length / 3).Select(i => new Vector3(l.points[i * 3], l.points[i * 3 + 1], l.points[i * 3 + 2])).ToArray();
+
+    static Texture2D Tex(string name, string folder) =>
+        AssetDatabase.LoadAssetAtPath<Texture2D>(Art + folder + "/" + name + ".png") ?? AssetDatabase.LoadAssetAtPath<Texture2D>(Art + "Shared/" + name + ".png")
+        ?? throw new FileNotFoundException("Missing Blender texture " + name);
+
+    static Color Hex(string rgb) => ColorUtility.TryParseHtmlString("#" + rgb, out Color c) ? c : Color.white;
+
+    static Material Mat(string name, string shader, Action<Material> setup)
     {
         string path = Mats + name + ".mat";
         var m = AssetDatabase.LoadAssetAtPath<Material>(path);
         if (m == null) AssetDatabase.CreateAsset(m = new Material(Shader.Find(shader)), path);
         m.shader = Shader.Find(shader);
         setup(m);
-        m.enableInstancing = true;
         EditorUtility.SetDirty(m);
         return m;
     }
 
-    static void BuildMaterials()
+    /// <summary>One Unity material per Blender material. Only metal and glass pay for the full lighting model.</summary>
+    static Dictionary<string, Material> Materials(Sheet sheet, string folder)
     {
-        var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(Models + "FR_Palette.png");
-        palette = Mat("FR_Palette", "Universal Render Pipeline/Simple Lit", m => m.SetTexture("_BaseMap", tex));
-        // Lamps, bulbs and windows are light sources, so they are unlit and bright enough to bloom.
-        glow = Mat("FR_Glow", "Universal Render Pipeline/Unlit", m =>
+        var all = new Dictionary<string, Material>();
+        foreach (Spec s in sheet.materials)
         {
-            m.SetTexture("_BaseMap", tex);
-            m.SetColor("_BaseColor", new Color(2.1f, 1.9f, 1.7f, 1f));
-        });
-        for (int i = 0; i < Palette.Scarves.Length; i++)
-        {
-            Color c = Palette.Scarves[i];
-            Mat("FR_Scarf_" + i, "Universal Render Pipeline/Simple Lit", m => m.SetColor("_BaseColor", c));
+            bool shiny = s.metal > 0.15f;
+            all[s.name] = Mat(folder + "_" + s.name, shiny ? "Universal Render Pipeline/Lit" : "Universal Render Pipeline/Simple Lit", m =>
+            {
+                m.SetTexture("_BaseMap", s.texture == "" ? null : Tex(s.texture, folder));
+                m.SetColor("_BaseColor", s.color == "" ? Color.white : Hex(s.color));
+                if (shiny) { m.SetFloat("_Metallic", s.metal); m.SetFloat("_Smoothness", s.smooth); }
+                else { m.SetFloat("_SpecularHighlights", 0f); m.SetColor("_SpecColor", Color.black); m.DisableKeyword("_SPECULAR_COLOR"); }
+                if (s.glow <= 0f) { m.DisableKeyword("_EMISSION"); return; }
+                m.EnableKeyword("_EMISSION");
+                m.SetTexture("_EmissionMap", s.glowTexture == "" ? null : Tex(s.glowTexture, folder));
+                m.SetColor("_EmissionColor", (s.glowColor == "" ? new Color(1f, 0.8f, 0.58f) : Hex(s.glowColor)) * Mathf.Min(s.glow, 1.7f));
+                m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.BakedEmission | MaterialGlobalIlluminationFlags.RealtimeDirectEmission;
+            });
         }
-        Mat("FR_Snowfall", "Universal Render Pipeline/Particles/Unlit", m =>
-        {
-            m.SetColor("_BaseColor", Palette.Snow);
-            m.SetTexture("_BaseMap", AssetDatabase.GetBuiltinExtraResource<Texture2D>("Default-Particle.psd"));
-            m.SetFloat("_Surface", 1f);
-            m.SetFloat("_Blend", 0f);
-            m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
-            m.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
-            m.SetFloat("_ZWrite", 0f);
-            m.SetOverrideTag("RenderType", "Transparent");
-            m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-            m.renderQueue = (int)RenderQueue.Transparent;
-        });
+        return all;
+    }
+
+    static void Dress(GameObject go, Dictionary<string, Material> materials)
+    {
+        foreach (Renderer r in go.GetComponentsInChildren<Renderer>(true))
+            r.sharedMaterials = r.sharedMaterials.Select(m => materials.TryGetValue(m.name, out Material mine) ? mine : throw new KeyNotFoundException("No material " + m.name)).ToArray();
+    }
+
+    static GameObject Import(string path)
+    {
+        var src = AssetDatabase.LoadAssetAtPath<GameObject>(Art + path);
+        if (src == null) throw new FileNotFoundException("Missing Blender model " + path);
+        return (GameObject)PrefabUtility.InstantiatePrefab(src);
     }
 
     /// <summary>The template binds taps and pointer drags to gameplay. The HUD owns touch, so those would fire twice.</summary>
@@ -134,22 +204,6 @@ public static class ProjectBuilder
 
     // ------------------------------------------------------------ prefabs
 
-    static GameObject Model(string name, Transform parent = null, Vector3 at = default, float yaw = 0f, float scale = 1f)
-    {
-        var src = AssetDatabase.LoadAssetAtPath<GameObject>(Models + name + ".fbx");
-        if (src == null) throw new System.IO.FileNotFoundException("Missing Blender model " + name);
-        var go = (GameObject)PrefabUtility.InstantiatePrefab(src);
-        go.transform.SetParent(parent, false);
-        go.transform.SetLocalPositionAndRotation(at, Quaternion.Euler(0f, yaw, 0f));
-        go.transform.localScale = Vector3.one * scale;
-        foreach (MeshRenderer r in go.GetComponentsInChildren<MeshRenderer>())
-        {
-            // Blender writes the palette slot first and the glow slot second.
-            r.sharedMaterials = r.sharedMaterials.Length > 1 ? new[] { palette, glow } : new[] { palette };
-        }
-        return go;
-    }
-
     static GameObject SavePrefab(GameObject go, string name)
     {
         GameObject prefab = PrefabUtility.SaveAsPrefabAsset(go, Prefabs + name + ".prefab");
@@ -175,61 +229,75 @@ public static class ProjectBuilder
 
     static GameObject BuildBird()
     {
-        var go = new GameObject("Bird");
+        var go = new GameObject("Bird") { layer = Layers.Bird };
         go.AddComponent<NetworkObject>();
         var cc = go.AddComponent<CharacterController>();
-        cc.center = new Vector3(0f, 0.52f, 0f);
-        cc.height = 1f;
+        cc.center = new Vector3(0f, 0.45f, 0f);
+        cc.height = 0.86f;
         cc.radius = 0.3f;
-        cc.stepOffset = 0.2f;
+        cc.skinWidth = 0.03f;
+        cc.stepOffset = 0.3f;
+        cc.slopeLimit = 55f;
+        cc.minMoveDistance = 0f;
         var bird = go.AddComponent<Bird>();
 
-        GameObject model = Model("Bird", go.transform);
+        Sheet sheet = Read("Birds/Guns.json");
+        Dictionary<string, Material> materials = Materials(sheet, "Birds");
+        materials["Pigeon"] = Mat("Birds_Pigeon", "Universal Render Pipeline/Simple Lit", m =>
+        {
+            m.SetTexture("_BaseMap", Tex("Pigeon", "Birds"));
+            m.SetFloat("_SpecularHighlights", 0f);
+        });
+
+        GameObject model = Import("Birds/Pigeon.fbx");
         PrefabUtility.UnpackPrefabInstance(model, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
         model.name = "Model";
-        Transform Part(string n) => model.GetComponentsInChildren<Transform>().First(t => t.name == n);
-        Transform head = Part("Head");
-        foreach (Renderer r in model.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = ShadowCastingMode.Off;
-        Part("Body").GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.On;
-        head.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.On;
+        if (model.TryGetComponent(out Animator unused)) Object.DestroyImmediate(unused);
+        model.transform.SetParent(go.transform, false);
+        Dress(model, materials);
+        SkinnedMeshRenderer Part(string n)
+        {
+            SkinnedMeshRenderer r = model.GetComponentsInChildren<SkinnedMeshRenderer>().First(x => x.name == n);
+            r.lightProbeUsage = LightProbeUsage.BlendProbes;
+            r.reflectionProbeUsage = ReflectionProbeUsage.Off;
+            r.updateWhenOffscreen = false;
+            r.localBounds = new Bounds(r.localBounds.center, r.localBounds.size + Vector3.one * 0.5f); // wing beats and pecks
+            return r;
+        }
+        SkinnedMeshRenderer body = Part("PigeonBody"), wings = Part("PigeonWings"), harness = Part("PigeonHarness");
+        harness.shadowCastingMode = ShadowCastingMode.Off;
+        wings.enabled = harness.enabled = false;
 
-        GameObject launcher = Model("SnowLauncher", model.transform, new Vector3(0.3f, 0.55f, 0.25f));
-        GameObject mark = Model("Snowball", model.transform, new Vector3(0f, 1.62f, 0f), 45f, 1.1f);
-        mark.name = "ExposedMark";
-        mark.GetComponentInChildren<MeshRenderer>().sharedMaterial = Mat("FR_Exposed", "Universal Render Pipeline/Unlit", m => m.SetColor("_BaseColor", Palette.Gold * 1.5f));
-        GameObject pile = Model("SnowDrift", go.transform, new Vector3(0f, 0.05f, 0f), 20f, 0.42f);
-        pile.name = "SnowPile";
+        GameObject rack = Import("Birds/Guns.fbx");
+        PrefabUtility.UnpackPrefabInstance(rack, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+        Dress(rack, materials);
+        var guns = new List<Object>();
+        foreach (string n in new[] { "Pistol", "RocketLauncher", "Sniper" })
+        {
+            // The holder turns; the imported mesh keeps the rotation it came with.
+            var holder = new GameObject(n);
+            holder.transform.SetParent(go.transform, false);
+            Transform gun = rack.GetComponentsInChildren<Transform>().First(t => t.name == n && t.GetComponent<MeshRenderer>() != null);
+            gun.SetParent(holder.transform, false);
+            gun.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+            Transform muzzle = new GameObject("Muzzle").transform;
+            muzzle.SetParent(holder.transform, false);
+            muzzle.localPosition = Points(sheet.muzzles.First(m => m.kind == n))[0];
+            holder.SetActive(false);
+            guns.Add(holder);
+        }
+        Object.DestroyImmediate(rack);
+        foreach (Transform t in go.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = Layers.Bird;
 
-        var visual = go.AddComponent<BirdVisual>();
-        var scarves = Enumerable.Range(0, Palette.Scarves.Length)
-            .Select(i => (Object)AssetDatabase.LoadAssetAtPath<Material>(Mats + $"FR_Scarf_{i}.mat")).ToArray();
-        // The head carries nothing else; the scarf stays with the body so the head can bob above it.
-        Set(visual, ("bird", bird), ("root", model.transform), ("body", Part("Body")), ("head", head), ("tail", Part("Tail")),
-            ("wingL", Part("WingL")), ("wingR", Part("WingR")), ("legL", Part("LegL")), ("legR", Part("LegR")),
-            ("scarf", Part("Scarf").GetComponent<Renderer>()), ("launcher", launcher), ("exposedMark", mark), ("snowPile", pile),
-            ("scarfMaterials", scarves));
-        Part("Scarf").GetComponent<Renderer>().sharedMaterials = new[] { (Material)scarves[0], palette }; // wool, pom-pom
-        launcher.SetActive(false);
-        mark.SetActive(false);
-        pile.SetActive(false);
+        Set(go.AddComponent<BirdVisual>(), ("bird", bird), ("model", model.transform), ("body", body), ("wings", wings), ("harness", harness), ("guns", guns.ToArray()));
         return SavePrefab(go, "Bird");
     }
 
-    static GameObject BuildPresent()
-    {
-        var go = new GameObject("Present");
-        go.AddComponent<NetworkObject>();
-        var present = go.AddComponent<Present>();
-        var looks = new[] { "PresentBox", "PresentRound", "PresentTall" }.Select(n => (Object)Model(n, go.transform, default, 0f, 1.25f)).ToArray();
-        Set(present, ("looks", looks));
-        return SavePrefab(go, "Present");
-    }
-
-    static GameObject BuildMatch(GameObject bird, GameObject present)
+    static GameObject BuildMatch(GameObject bird)
     {
         var go = new GameObject("Match");
         go.AddComponent<NetworkObject>();
-        Set(go.AddComponent<MatchManager>(), ("birdPrefab", bird.GetComponent<Bird>()), ("presentPrefab", present.GetComponent<Present>()));
+        Set(go.AddComponent<MatchManager>(), ("birdPrefab", bird.GetComponent<Bird>()));
         go.AddComponent<FlockSync>();
         return SavePrefab(go, "Match");
     }
@@ -242,185 +310,265 @@ public static class ProjectBuilder
         return SavePrefab(go, "PlayerAgent");
     }
 
-    // ------------------------------------------------------------ the Christmas market
+    // ------------------------------------------------------------ the rooftop
 
-    static void BuildXmasMap()
+    /// <summary>Builds, lights and bakes one version of the rooftop.</summary>
+    public static void BuildMap(string name)
     {
+        Theme theme = Themes.First(t => t.Name == name);
+        Folders();
+        NameLayers();
         Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-        Transform root = new GameObject("XmasMarket").transform;
-        Transform set = new GameObject("Set").transform;
-        set.SetParent(root);
-        var spots = new List<Transform>();
-        var sleds = new List<Transform>();
+        Transform root = new GameObject("Rooftop" + name).transform;
+        Sheet sheet = Read(name + "/Rooftop.json");
+        GameObject arena = Import(name + "/Rooftop.fbx");
+        arena.name = "Arena";
+        arena.transform.SetParent(root, false);
+        Dress(arena, Materials(sheet, name));
 
-        Vector3 Polar(float degrees, float r) => Quaternion.Euler(0f, degrees, 0f) * Vector3.forward * r;
-        GameObject Put(string model, Vector3 at, float yaw, float scale = 1f) => Model(model, set, at, yaw, scale);
-        void Box(GameObject go, Vector3 centre, Vector3 size)
+        const StaticEditorFlags still = StaticEditorFlags.ContributeGI | StaticEditorFlags.BatchingStatic | StaticEditorFlags.ReflectionProbeStatic;
+        foreach (MeshRenderer r in arena.GetComponentsInChildren<MeshRenderer>())
         {
-            var c = go.AddComponent<BoxCollider>();
-            c.center = centre;
-            c.size = size;
+            GameObjectUtility.SetStaticEditorFlags(r.gameObject, still);
+            // Lightmap detail goes where players are. Thin railings, wires and far buildings need very little.
+            float detail = r.name switch { "City" => 0.05f, "Railings" or "WiresAndPoles" => 0.25f, "Christmas" => 0.5f, "MainBuilding" or "Equipment" => 1f, _ => 0.6f };
+            var so = new SerializedObject(r);
+            so.FindProperty("m_ScaleInLightmap").floatValue = detail;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            r.reflectionProbeUsage = ReflectionProbeUsage.Simple;
+            if (r.name is "MainBuilding" or "Equipment" or "NeighbourWest" or "NeighbourNorth" or "City") r.gameObject.AddComponent<MeshCollider>();
         }
-        void Pole(GameObject go, float radius, float height)
+
+        Transform walls = new GameObject("Colliders").transform;
+        walls.SetParent(root, false);
+        foreach (Line l in sheet.perches.Where(l => l.kind == "rail"))
         {
-            var c = go.AddComponent<CapsuleCollider>();
+            Vector3[] p = Points(l);
+            if (p[0].y > 10f) continue; // the billboard is solid already
+            var fence = new GameObject("Fence") { layer = Layers.Fence };
+            fence.transform.SetParent(walls, false);
+            const float height = 3.4f;
+            fence.transform.SetPositionAndRotation((p[0] + p[1]) / 2f + Vector3.down * (height / 2f + 0.06f), Quaternion.LookRotation(p[1] - p[0]));
+            fence.AddComponent<BoxCollider>().size = new Vector3(0.12f, height, Vector3.Distance(p[0], p[1]));
+        }
+        void Post(Vector3 from, Vector3 to, float radius)
+        {
+            var c = new GameObject("Post").AddComponent<CapsuleCollider>();
+            c.transform.SetParent(walls, false);
+            c.transform.position = (from + to) / 2f;
+            c.height = to.y - from.y;
             c.radius = radius;
-            c.height = height;
-            c.center = Vector3.up * height / 2f;
         }
-        void Spot(Vector3 at)
-        {
-            Transform t = new GameObject("PresentSpot").transform;
-            t.SetParent(root);
-            t.position = at;
-            spots.Add(t);
-        }
+        foreach (Line l in sheet.poles) Post(Points(l)[0], Points(l)[1], 0.2f);
+        if (theme.Snow) Post(new Vector3(-7.9f, 0f, -1.2f), new Vector3(-7.9f, 7f, -1.2f), 1.15f); // the tree
 
-        Box(Put("PlazaGround", Vector3.zero, 0f), new Vector3(0f, -0.5f, 0f), new Vector3(72f, 1f, 72f));
-
-        GameObject tree = Put("GrandTree", Vector3.zero, 0f);
-        Pole(tree, 2.5f, 12f);
-        for (int i = 0; i < 4; i++) Spot(Polar(45 + i * 90, 4f));
-
-        // Stalls in two loose arcs with their counters facing the tree, leaving lanes to slip through.
-        string[] stalls = { "StallBakery", "StallToys", "StallKnits" };
-        float[] stallAngles = { 35, 80, 125, 215, 260, 305 };
-        for (int i = 0; i < stallAngles.Length; i++)
-        {
-            float a = stallAngles[i], r = i % 2 == 0 ? 12.5f : 14.5f;
-            Vector3 at = Polar(a, r);
-            GameObject s = Put(stalls[i % 3], at, a + 180f);
-            Box(s, new Vector3(0f, 0.7f, 1.2f), new Vector3(4.7f, 1.4f, 0.9f));
-            Box(s, new Vector3(0f, 1.75f, -1.25f), new Vector3(4.4f, 3.5f, 0.25f));
-            Quaternion face = Quaternion.Euler(0f, a + 180f, 0f);
-            Spot(at + face * new Vector3(1.2f, 0f, 2.7f));
-            Spot(at + face * new Vector3(-0.8f, 0f, 0f));
-            GameObject crate = Put("Crate", at + face * new Vector3(3.2f, 0f, 0.4f), a + 12f, 0.95f);
-            Box(crate, new Vector3(0f, 0.55f, 0f), new Vector3(1.05f, 1.1f, 1.05f));
-            Pole(Put("Barrel", at + face * new Vector3(-3.1f, 0f, 0.1f), a), 0.5f, 1.3f);
-        }
-
-        foreach (float a in new[] { 150f, 330f })
-        {
-            Vector3 at = Polar(a, 17f);
-            GameObject sled = Put("LootSled", at, a + 90f, 1.1f);
-            Box(sled, new Vector3(0f, 0.7f, 0f), new Vector3(1.8f, 1.4f, 3.1f));
-            sleds.Add(sled.transform);
-        }
-
-        GameObject fountain = Put("FrozenFountain", Polar(180, 13f), 0f);
-        Pole(fountain, 2.35f, 4.7f);
-        Spot(Polar(180, 13f) + Vector3.right * 3.2f);
-
-        for (int i = 0; i < 8; i++)
-        {
-            float a = 22.5f + i * 45f;
-            Pole(Put("LampPost", Polar(a, 9f), a), 0.22f, 4.8f);
-            Vector3 from = Polar(a, 9f) + Vector3.up * 4.1f, to = Polar(a + 45f, 9f) + Vector3.up * 4.1f;
-            GameObject lights = Put("LightString", from, Quaternion.LookRotation(to - from).eulerAngles.y - 90f);
-            // Blender +X arrives as Unity -X, so turn the string until it spans the two posts.
-            lights.transform.rotation = Quaternion.LookRotation(to - from) * Quaternion.Euler(0f, 90f, 0f);
-            lights.transform.localScale = new Vector3(Vector3.Distance(from, to) / 8f, 1f, 1f);
-        }
-
-        foreach (float a in new[] { 55f, 100f, 145f, 235f, 280f, 325f })
-        {
-            GameObject b = Put("Bench", Polar(a, 7f), a);
-            Box(b, new Vector3(0f, 0.6f, -0.05f), new Vector3(2.4f, 1.2f, 0.7f));
-            Spot(Polar(a + 14f, 7.4f));
-        }
-
-        foreach ((float a, float r) in new[] { (60f, 18.5f), (170f, 19.5f), (240f, 19f), (285f, 20f) })
-            Pole(Put("Snowman", Polar(a, r), a + 180f), 0.75f, 2.3f);
-        foreach ((float a, float r) in new[] { (15f, 18f), (105f, 19f), (195f, 20f), (232f, 15.5f), (318f, 20.5f) })
-        {
-            Pole(Put("SmallPine", Polar(a, r), a * 3f), 0.3f, 4f);
-            Spot(Polar(a + 5f, r - 1.4f));
-        }
-        for (int i = 0; i < 9; i++) Put("CookieCrumbs", Polar(i * 41f + 8f, 5.5f + i * 1.6f), i * 70f, 1.2f);
-
-        // The edge of the square.
-        GameObject gate = Put("ClockGate", new Vector3(0f, 0f, 27f), 180f);
-        Box(gate, new Vector3(-3.2f, 3.2f, 0f), new Vector3(2.5f, 6.4f, 2.8f));
-        Box(gate, new Vector3(3.2f, 3.2f, 0f), new Vector3(2.5f, 6.4f, 2.8f));
-        string[] houses = { "HouseCream", "HouseTeal", "HouseRose" };
-        for (int i = 0; i < 13; i++)
-        {
-            float a = 25f + i * 25.8f;
-            GameObject h = Put(houses[i % 3], Polar(a, 29.5f), a + 180f);
-            Box(h, new Vector3(0f, 4f, 0f), new Vector3(8.5f, 8f, 6.4f));
-        }
-        for (int i = 0; i < 26; i++)
-        {
-            float a = i * 360f / 26f;
-            if (Mathf.Abs(Mathf.DeltaAngle(a, 0f)) < 9f) continue;
-            if (i % 2 == 0) Put("FenceSection", Polar(a, 24.6f), a);
-            else Put("SnowDrift", Polar(a, 25f), a, 1.25f);
-        }
-
-        foreach (Transform t in set.GetComponentsInChildren<Transform>())
-            GameObjectUtility.SetStaticEditorFlags(t.gameObject, StaticEditorFlags.BatchingStatic | StaticEditorFlags.OccludeeStatic);
-
-        BuildDusk(root);
         var map = root.gameObject.AddComponent<MapRoot>();
-        Set(map, ("sleds", sleds.ToArray()), ("presentSpots", spots.ToArray()), ("titleFocus", root));
-        EditorSceneManager.SaveScene(scene, XmasScene);
+        Transform focus = new GameObject("TitleFocus").transform;
+        focus.SetParent(root, false);
+        focus.SetPositionAndRotation(new Vector3(0f, 4f, 0f), Quaternion.Euler(0f, 205f, 0f));
+        map.titleFocus = focus;
+        map.perches = sheet.perches.Select(l => new Perch { points = Points(l) }).ToArray();
+        Physics.SyncTransforms();
+        map.spots = FindSpots(map);
+
+        LightRoof(root, theme, map);
+        string path = Scenes + "Rooftop" + name + ".unity";
+        EditorSceneManager.SaveScene(scene, path);
+        if (!Lightmapping.Bake()) throw new InvalidOperationException("The light bake failed for " + name);
+        EditorSceneManager.SaveScene(scene, path);
+        AssetDatabase.SaveAssets();
+        Debug.Log($"Rooftop {name}: {map.spots.Length} spots, {map.perches.Length} perches, {LightmapSettings.lightmaps.Length} lightmaps");
     }
 
-    static void BuildDusk(Transform root)
+    /// <summary>Clear, level places on the roofs, spread out evenly.</summary>
+    static Vector3[] FindSpots(MapRoot map)
     {
-        // Low cool moon as the key; lanterns and windows give the warmth.
-        var sun = new GameObject("Moon").AddComponent<Light>();
-        sun.transform.SetParent(root);
-        sun.transform.rotation = Quaternion.Euler(42f, -38f, 0f);
-        sun.type = LightType.Directional;
-        sun.color = Color.Lerp(Palette.Lantern, Palette.Snow, 0.45f);
-        sun.intensity = 1.15f;
-        sun.shadows = LightShadows.Soft;
-        sun.shadowStrength = 0.75f;
-        foreach (float a in new[] { 45f, 165f, 285f })
+        var found = new List<Vector3>();
+        Bounds b = map.air;
+        for (float x = b.min.x; x < b.max.x; x += 1.5f)
+            for (float z = b.min.z; z < b.max.z; z += 1.5f)
+            {
+                if (!Physics.Raycast(new Vector3(x, 26f, z), Vector3.down, out RaycastHit hit, 33f, Layers.Solid)) continue;
+                if (hit.normal.y < 0.95f || hit.collider.name == "City" || hit.point.y > 13f) continue;
+                bool roomy = !Physics.CheckSphere(hit.point + Vector3.up * 0.85f, 0.7f, Layers.Solid | 1 << Layers.Fence);
+                for (int i = 0; i < 4 && roomy; i++) // no ledges
+                    roomy = Physics.Raycast(hit.point + Quaternion.Euler(0f, i * 90f, 0f) * Vector3.forward * 0.6f + Vector3.up, Vector3.down, 1.2f, Layers.Solid);
+                if (roomy) found.Add(hit.point);
+            }
+        return found.ToArray();
+    }
+
+    static void LightRoof(Transform root, Theme theme, MapRoot map)
+    {
+        Texture2D sky = Tex("Sky", theme.Name);
+        RenderSettings.skybox = Mat(theme.Name + "_Sky", "Skybox/Panoramic", m =>
         {
-            var l = new GameObject("LanternPool").AddComponent<Light>();
-            l.transform.SetParent(root);
-            l.transform.position = Quaternion.Euler(0f, a, 0f) * Vector3.forward * 11f + Vector3.up * 4f;
-            l.type = LightType.Point;
-            l.color = Palette.Lantern;
-            l.intensity = 14f;
-            l.range = 13f;
-        }
-        RenderSettings.ambientMode = AmbientMode.Trilight;
-        RenderSettings.ambientSkyColor = Color.Lerp(Palette.Dusk, Palette.Snow, 0.25f);
-        RenderSettings.ambientEquatorColor = Palette.Dusk;
-        RenderSettings.ambientGroundColor = Palette.DuskGround;
-        RenderSettings.skybox = null;
+            m.SetTexture("_MainTex", sky);
+            m.SetFloat("_Exposure", 1f);
+            m.SetFloat("_Mapping", 1f);
+            m.SetFloat("_ImageType", 0f);
+        });
+        RenderSettings.ambientMode = AmbientMode.Skybox;
+        RenderSettings.ambientIntensity = theme.SkyPower;
+        RenderSettings.subtractiveShadowColor = theme.Snow ? new Color(0.36f, 0.36f, 0.52f) : new Color(0.42f, 0.5f, 0.6f);
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.Linear;
-        RenderSettings.fogColor = Palette.Dusk;
-        RenderSettings.fogStartDistance = 26f;
-        RenderSettings.fogEndDistance = 78f;
+        RenderSettings.fogColor = theme.Fog;
+        RenderSettings.fogStartDistance = theme.FogStart;
+        RenderSettings.fogEndDistance = theme.FogEnd;
 
+        // Roofs are lit entirely by the bake. The sun stays live only so that birds are lit and cast shadows.
+        var sun = new GameObject("Sun").AddComponent<Light>();
+        sun.transform.SetParent(root, false);
+        sun.transform.rotation = Quaternion.LookRotation(-theme.Sun);
+        sun.type = LightType.Directional;
+        sun.color = theme.SunColor;
+        sun.intensity = theme.SunPower;
+        sun.shadows = LightShadows.Hard;
+        sun.shadowStrength = 0.85f;
+        sun.lightmapBakeType = LightmapBakeType.Mixed;
+        RenderSettings.sun = sun;
+        if (theme.Snow)
+        {
+            void Lamp(Vector3 at, float power, float range)
+            {
+                var l = new GameObject("Lamp").AddComponent<Light>();
+                l.transform.SetParent(root, false);
+                l.transform.position = at;
+                l.type = LightType.Point;
+                l.color = new Color(1f, 0.68f, 0.38f);
+                l.intensity = power;
+                l.range = range;
+                l.shadows = LightShadows.Soft;
+                l.lightmapBakeType = LightmapBakeType.Baked;
+            }
+            Lamp(new Vector3(-11.2f, 5.2f, 5f), 9f, 13f);
+            Lamp(new Vector3(-5.4f, 3.4f, 2.8f), 6f, 10f);
+            Lamp(new Vector3(0f, 3.2f, 12.8f), 5f, 11f);
+            Lamp(new Vector3(11.3f, 3.2f, -2f), 5f, 11f);
+            Lamp(new Vector3(-2f, 3.2f, -13f), 5f, 11f);
+            Lamp(new Vector3(0f, 9f, -26f), 6f, 12f);
+            BuildSnowfall(root);
+        }
+
+        // Birds take their light from these.
+        var probes = new List<Vector3>();
+        Bounds b = map.air;
+        foreach (float y in new[] { -4.2f, -1f, 0.8f, 3f, 5.5f, 9f, 14f, 24f })
+        {
+            float step = y < 6f ? 4.5f : 9f;
+            for (float x = b.min.x; x <= b.max.x; x += step)
+                for (float z = b.min.z; z <= b.max.z; z += step)
+                {
+                    var p = new Vector3(x, y, z);
+                    bool inside = Physics.CheckSphere(p, 0.25f, Layers.Solid) || Physics.Raycast(p + Vector3.up * 40f, Vector3.down, out RaycastHit h, 39.5f, Layers.Solid) && Buried(h.point, p);
+                    if (!inside) probes.Add(p);
+                }
+        }
+        var group = new GameObject("LightProbes").AddComponent<LightProbeGroup>();
+        group.transform.SetParent(root, false);
+        group.probePositions = probes.ToArray();
+
+        var mirror = new GameObject("Reflections").AddComponent<ReflectionProbe>();
+        mirror.transform.SetParent(root, false);
+        mirror.transform.position = new Vector3(0f, 6f, 0f);
+        mirror.size = new Vector3(200f, 120f, 200f);
+        mirror.resolution = 128;
+        mirror.mode = ReflectionProbeMode.Baked;
+
+        var volume = new GameObject("PostProcessing").AddComponent<Volume>();
+        volume.transform.SetParent(root, false);
+        volume.isGlobal = true;
+        volume.sharedProfile = BuildVolume(theme);
+
+        string path = Data + "Rooftop" + theme.Name + ".lighting";
+        var settings = AssetDatabase.LoadAssetAtPath<LightingSettings>(path);
+        if (settings == null) AssetDatabase.CreateAsset(settings = new LightingSettings(), path);
+        settings.lightmapper = LightingSettings.Lightmapper.ProgressiveGPU;
+        settings.bakedGI = true;
+        settings.mixedBakeMode = MixedLightingMode.Subtractive;
+        settings.directionalityMode = LightmapsMode.NonDirectional;
+        settings.lightmapResolution = 9f;
+        settings.lightmapMaxSize = 2048;
+        settings.lightmapPadding = 3;
+        settings.directSampleCount = 32;
+        settings.indirectSampleCount = 384;
+        settings.environmentSampleCount = 256;
+        settings.maxBounces = 3;
+        settings.ao = true;
+        settings.aoMaxDistance = 1.4f;
+        settings.aoExponentIndirect = 1.2f;
+        EditorUtility.SetDirty(settings);
+        Lightmapping.lightingSettings = settings;
+    }
+
+    /// <summary>True when p is under a roof whose surface is at top, inside the building.</summary>
+    static bool Buried(Vector3 top, Vector3 p) => top.y > p.y && Physics.RaycastAll(p + Vector3.up * 0.01f, Vector3.up, 40f, Layers.Solid).Length == 0;
+
+    static void BuildSnowfall(Transform root)
+    {
+        Material flake = Mat("Snowfall", "Universal Render Pipeline/Particles/Unlit", m =>
+        {
+            m.SetColor("_BaseColor", new Color(0.86f, 0.89f, 0.96f, 0.8f));
+            m.SetTexture("_BaseMap", AssetDatabase.GetBuiltinExtraResource<Texture2D>("Default-Particle.psd"));
+            m.SetFloat("_Surface", 1f);
+            m.SetFloat("_Blend", 0f);
+            m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+            m.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+            m.SetFloat("_ZWrite", 0f);
+            m.SetOverrideTag("RenderType", "Transparent");
+            m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            m.renderQueue = (int)RenderQueue.Transparent;
+        });
         var snow = new GameObject("Snowfall").AddComponent<ParticleSystem>();
-        snow.transform.SetParent(root);
-        snow.transform.position = Vector3.up * 15f;
+        snow.transform.SetParent(root, false);
+        snow.transform.position = new Vector3(4f, 20f, -10f);
         ParticleSystem.MainModule main = snow.main;
-        main.startLifetime = 9f;
+        main.startLifetime = 14f;
         main.startSpeed = 0f;
-        main.startSize = new ParticleSystem.MinMaxCurve(0.05f, 0.14f);
-        main.gravityModifier = 0f;
+        main.startSize = new ParticleSystem.MinMaxCurve(0.04f, 0.1f);
         main.maxParticles = 700;
         main.prewarm = true;
         ParticleSystem.EmissionModule emission = snow.emission;
-        emission.rateOverTime = 75f;
+        emission.rateOverTime = 50f;
         ParticleSystem.ShapeModule shape = snow.shape;
         shape.shapeType = ParticleSystemShapeType.Box;
-        shape.scale = new Vector3(56f, 1f, 56f);
+        shape.scale = new Vector3(62f, 1f, 54f);
         ParticleSystem.VelocityOverLifetimeModule v = snow.velocityOverLifetime;
         v.enabled = true;
         v.space = ParticleSystemSimulationSpace.World;
-        v.x = new ParticleSystem.MinMaxCurve(-0.4f, 0.6f);
-        v.y = new ParticleSystem.MinMaxCurve(-2f, -1.4f);
+        v.x = new ParticleSystem.MinMaxCurve(-0.7f, 0.2f);
+        v.y = new ParticleSystem.MinMaxCurve(-2f, -1.3f);
         v.z = new ParticleSystem.MinMaxCurve(-0.4f, 0.4f);
-        snow.GetComponent<ParticleSystemRenderer>().sharedMaterial = AssetDatabase.LoadAssetAtPath<Material>(Mats + "FR_Snowfall.mat");
+        var r = snow.GetComponent<ParticleSystemRenderer>();
+        r.sharedMaterial = flake;
+        r.shadowCastingMode = ShadowCastingMode.Off;
+    }
+
+    static VolumeProfile BuildVolume(Theme theme)
+    {
+        string path = Data + "Rooftop" + theme.Name + "Look.asset";
+        var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(path);
+        if (profile == null) AssetDatabase.CreateAsset(profile = ScriptableObject.CreateInstance<VolumeProfile>(), path);
+        T Get<T>() where T : VolumeComponent
+        {
+            if (profile.TryGet(out T c)) return c;
+            c = profile.Add<T>(true);
+            AssetDatabase.AddObjectToAsset(c, profile);
+            return c;
+        }
+        Get<Tonemapping>().mode.Override(TonemappingMode.Neutral);
+        var bloom = Get<Bloom>();
+        bloom.intensity.Override(theme.Snow ? 0.6f : 0.25f);
+        bloom.threshold.Override(1.05f);
+        var vignette = Get<Vignette>();
+        vignette.intensity.Override(theme.Snow ? 0.22f : 0.16f);
+        var grade = Get<ColorAdjustments>();
+        grade.postExposure.Override(0f);
+        grade.saturation.Override(4f);
+        grade.contrast.Override(10f);
+        EditorUtility.SetDirty(profile);
+        return profile;
     }
 
     // ------------------------------------------------------------ core scene
@@ -432,6 +580,7 @@ public static class ProjectBuilder
         var net = new GameObject("NetworkManager").AddComponent<NetworkManager>();
         var transport = net.gameObject.AddComponent<UnityTransport>();
         var list = AssetDatabase.LoadAssetAtPath<NetworkPrefabsList>("Assets/DefaultNetworkPrefabs.asset");
+        foreach (NetworkPrefab gone in list.PrefabList.Where(p => p.Prefab == null).ToArray()) list.Remove(gone);
         foreach (GameObject p in networkPrefabs)
             if (!list.Contains(p)) list.Add(new NetworkPrefab { Prefab = p });
         EditorUtility.SetDirty(list);
@@ -448,95 +597,40 @@ public static class ProjectBuilder
         var cam = new GameObject("Camera") { tag = "MainCamera" }.AddComponent<Camera>();
         cam.gameObject.AddComponent<AudioListener>();
         cam.gameObject.AddComponent<CinemachineBrain>().DefaultBlend = new CinemachineBlendDefinition(CinemachineBlendDefinition.Styles.EaseInOut, 0.8f);
-        cam.clearFlags = CameraClearFlags.SolidColor;
-        cam.backgroundColor = Palette.Dusk;
-        cam.farClipPlane = 110f;
+        cam.clearFlags = CameraClearFlags.Skybox;
         cam.GetUniversalAdditionalCameraData().renderPostProcessing = true;
 
         Transform target = new GameObject("CameraTarget").transform;
         var title = new GameObject("TitleCamera").AddComponent<CinemachineCamera>();
-        title.Lens.FieldOfView = 50f;
-        title.Lens.FarClipPlane = 110f;
+        title.Lens.FieldOfView = 52f;
+        title.Lens.FarClipPlane = 420f;
         var play = new GameObject("PlayCamera").AddComponent<CinemachineCamera>();
         play.Follow = target;
-        play.Lens.FieldOfView = 55f;
-        play.Lens.FarClipPlane = 110f;
+        play.Lens.FieldOfView = 60f;
+        play.Lens.FarClipPlane = 420f;
         var follow = play.gameObject.AddComponent<CinemachineThirdPersonFollow>();
         follow.ShoulderOffset = new Vector3(0.45f, 0.25f, 0f);
         follow.VerticalArmLength = 0.3f;
-        follow.CameraDistance = 3.6f;
+        follow.CameraDistance = 3.9f;
         follow.CameraSide = 1f;
-        follow.Damping = new Vector3(0.1f, 0.25f, 0.15f);
+        follow.Damping = new Vector3(0.05f, 0.1f, 0.1f);
+        follow.AvoidObstacles.Enabled = true;
+        follow.AvoidObstacles.CollisionFilter = Layers.Solid;
+        follow.AvoidObstacles.CameraRadius = 0.22f;
         play.gameObject.SetActive(false);
-
-        var volume = new GameObject("PostProcessing").AddComponent<Volume>();
-        volume.isGlobal = true;
-        volume.sharedProfile = BuildVolume();
 
         new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
         new GameObject("Audio").AddComponent<GameAudio>();
         var controls = new GameObject("Controls").AddComponent<PlayerControls>();
-        Set(controls, ("actions", AssetDatabase.LoadAssetAtPath<InputActionAsset>(Actions)), ("cameraTarget", target), ("view", cam));
+        Set(controls, ("actions", AssetDatabase.LoadAssetAtPath<InputActionAsset>(Actions)), ("cameraTarget", target));
 
-        var view = new GameObject("Snowballs").AddComponent<SnowballView>();
-        Set(view, ("snowballPrefab", AssetDatabase.LoadAssetAtPath<GameObject>(Prefabs + "Snowball.prefab") ?? SavePrefab(Model("Snowball"), "Snowball")),
-            ("splat", BuildSplat(view.transform)));
-
-        var catalog = AssetDatabase.LoadAssetAtPath<MapCatalog>("Assets/Game/Data/Maps.asset");
-        if (catalog == null) AssetDatabase.CreateAsset(catalog = ScriptableObject.CreateInstance<MapCatalog>(), "Assets/Game/Data/Maps.asset");
-        if (catalog.maps.Length == 0) catalog.maps = new[] { new MapCatalog.Map { displayName = "Christmas Market", sceneName = "XmasMarket" } };
+        var catalog = AssetDatabase.LoadAssetAtPath<MapCatalog>(Data + "Maps.asset");
+        if (catalog == null) AssetDatabase.CreateAsset(catalog = ScriptableObject.CreateInstance<MapCatalog>(), Data + "Maps.asset");
+        catalog.maps = Themes.Select(t => new MapCatalog.Map { displayName = t.Title, sceneName = "Rooftop" + t.Name }).ToArray();
         EditorUtility.SetDirty(catalog);
         Set(new GameObject("Game").AddComponent<GameBoot>(), ("catalog", catalog), ("matchPrefab", match.GetComponent<MatchManager>()),
             ("titleCamera", title.gameObject), ("playCamera", play.gameObject));
         new GameObject("UI").AddComponent<GameUI>();
         EditorSceneManager.SaveScene(scene, CoreScene);
-    }
-
-    static ParticleSystem BuildSplat(Transform parent)
-    {
-        var p = new GameObject("Splat").AddComponent<ParticleSystem>();
-        p.transform.SetParent(parent);
-        ParticleSystem.MainModule main = p.main;
-        main.loop = false;
-        main.playOnAwake = false;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(0.3f, 0.7f);
-        main.startSpeed = new ParticleSystem.MinMaxCurve(1.5f, 4.5f);
-        main.startSize = new ParticleSystem.MinMaxCurve(0.08f, 0.24f);
-        main.gravityModifier = 1.2f;
-        main.simulationSpace = ParticleSystemSimulationSpace.World;
-        main.maxParticles = 160;
-        ParticleSystem.EmissionModule e = p.emission;
-        e.enabled = false;
-        ParticleSystem.ShapeModule s = p.shape;
-        s.shapeType = ParticleSystemShapeType.Sphere;
-        s.radius = 0.12f;
-        p.GetComponent<ParticleSystemRenderer>().sharedMaterial = AssetDatabase.LoadAssetAtPath<Material>(Mats + "FR_Snowfall.mat");
-        return p;
-    }
-
-    static VolumeProfile BuildVolume()
-    {
-        const string path = "Assets/Game/Data/MarketVolume.asset";
-        AssetDatabase.DeleteAsset(path);
-        var profile = ScriptableObject.CreateInstance<VolumeProfile>();
-        AssetDatabase.CreateAsset(profile, path);
-        T Add<T>() where T : VolumeComponent
-        {
-            T c = profile.Add<T>(true);
-            AssetDatabase.AddObjectToAsset(c, profile);
-            return c;
-        }
-        Add<Tonemapping>().mode.Override(TonemappingMode.Neutral);
-        var bloom = Add<Bloom>();
-        bloom.intensity.Override(0.55f);
-        bloom.threshold.Override(1.05f);
-        var vignette = Add<Vignette>();
-        vignette.intensity.Override(0.22f);
-        vignette.color.Override(Palette.Night);
-        var grade = Add<ColorAdjustments>();
-        grade.saturation.Override(10f);
-        grade.contrast.Override(6f);
-        EditorUtility.SetDirty(profile);
-        return profile;
     }
 }

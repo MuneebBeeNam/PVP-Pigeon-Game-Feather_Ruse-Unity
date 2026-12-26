@@ -3,35 +3,30 @@ using Unity.Netcode;
 using UnityEngine;
 
 /// <summary>
-/// A connected player: an invisible object that carries input to the server. The bird it drives is a separate
+/// A connected player: an invisible object that carries requests to the server. The bird they fly is a separate
 /// server-owned object, and only the owner is told which one that is.
 /// </summary>
 public class PlayerAgent : NetworkBehaviour
 {
     public static PlayerAgent Local { get; private set; }
 
-    const float SendInterval = 0.125f, KeepAlive = 1f;
-    const int Repeats = 2;
+    const float SendInterval = 0.08f, KeepAlive = 0.5f;
 
     readonly NetworkVariable<NetworkObjectReference> bird = new(readPerm: NetworkVariableReadPermission.Owner);
-    readonly NetworkVariable<byte> carrying = new(readPerm: NetworkVariableReadPermission.Owner);
 
     Agent agent; // server only
-    ushort lastSteer;
-    int repeatsLeft;
-    float lastSend, nextShot;
+    readonly MotionTrack track = new();
+    Bird tracked;
+    float lastSend, heardAt;
+    ushort sequence, received;
 
-    public int Carrying => carrying.Value;
-    public float ShotReady01 => Mathf.Clamp01(1f - (nextShot - Time.time) / MatchManager.ShotCooldown);
     public Bird Bird => bird.Value.TryGet(out NetworkObject o, NetworkManager) ? o.GetComponent<Bird>() : null;
 
     public override void OnNetworkSpawn()
     {
-        if (IsOwner)
-        {
-            Local = this;
-            SetNameRpc(PlayerProfile.Name);
-        }
+        if (!IsOwner) return;
+        Local = this;
+        SetNameRpc(PlayerProfile.Name);
     }
 
     public override void OnNetworkDespawn()
@@ -48,44 +43,50 @@ public class PlayerAgent : NetworkBehaviour
             agent = MatchManager.Instance.ServerAddPlayer(this, OwnerClientId);
     }
 
-    /// <summary>World-space steering, called every frame by the local controls.</summary>
-    public void Steer(Vector3 move, bool sprint)
+    /// <summary>A joined player flies on their own machine and tells the host where they are.</summary>
+    void LateUpdate()
     {
-        float since = Time.unscaledTime - lastSend;
-        if (since < SendInterval) return;
-        ushort steer = PackSteer(move, sprint);
-        // Steering is sent unreliably, so repeat each change a little, then only now and then.
-        if (steer != lastSteer) repeatsLeft = Repeats;
-        else if (repeatsLeft > 0) repeatsLeft--;
-        else if (since < KeepAlive) return;
-        lastSend = Time.unscaledTime;
-        lastSteer = steer;
-        SteerRpc(steer);
-    }
-
-    /// <summary>Direction in 8 bits, stick strength in 4, sprint in 1. Zero means stand still.</summary>
-    static ushort PackSteer(Vector3 move, bool sprint)
-    {
-        int strength = Mathf.RoundToInt(Mathf.Clamp01(new Vector2(move.x, move.z).magnitude) * 15f);
-        if (strength == 0) return 0;
-        int angle = Mathf.RoundToInt(Mathf.Repeat(Mathf.Atan2(move.x, move.z) / (2f * Mathf.PI), 1f) * 256f) & 255;
-        return (ushort)(angle | strength << 8 | (sprint ? 1 << 12 : 0));
-    }
-
-    public void Peck() => PeckRpc();
-
-    public bool Shoot(Vector3 aim)
-    {
-        if (Time.time < nextShot || MatchManager.Instance == null || MatchManager.Instance.State.Value != MatchState.Playing) return false;
-        nextShot = Time.time + MatchManager.ShotCooldown;
-        ShootRpc(aim);
-        return true;
+        if (!IsSpawned || !IsOwner || IsServer || Time.time - lastSend < SendInterval) return;
+        Bird mine = Bird;
+        if (mine == null) return;
+        if (mine != tracked) { tracked = mine; track.Known = false; }
+        BirdMotion now = mine.Motion.Rounded();
+        if (!track.Due(now, Time.time - lastSend > KeepAlive)) return;
+        lastSend = Time.time;
+        ReportRpc(++sequence, mine.Slot.Value, now);
     }
 
     public void ServerSync(Agent a)
     {
-        carrying.Value = (byte)a.Carrying;
-        if (a.Bird != null) bird.Value = a.Bird.NetworkObject;
+        if (a.Bird == null) return;
+        a.Bird.FlownRemotely = !IsOwner;
+        heardAt = 0f;
+        bird.Value = a.Bird.NetworkObject;
+    }
+
+    [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner, Delivery = RpcDelivery.Unreliable)]
+    void ReportRpc(ushort number, byte slot, BirdMotion motion)
+    {
+        if (agent?.Bird == null || agent.Bird.Slot.Value != slot || (short)(number - received) <= 0) return;
+        received = number;
+        Vector3 from = agent.Bird.transform.position;
+        float elapsed = heardAt > 0f ? Time.time - heardAt : 1f;
+        // Allow for late packets, but not for moving faster than a bird can.
+        if (Vector3.Distance(from, motion.Position) > BirdFlight.AirSpeed * 1.4f * (elapsed + 0.5f) + 1f)
+        {
+            PutBackRpc(from);
+            return;
+        }
+        heardAt = Time.time;
+        agent.Bird.Hear(motion);
+    }
+
+    [Rpc(SendTo.Owner, InvokePermission = RpcInvokePermission.Server)]
+    void PutBackRpc(Vector3 at)
+    {
+        if (Bird is not Bird mine) return;
+        mine.transform.position = at;
+        Physics.SyncTransforms();
     }
 
     [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
@@ -101,26 +102,6 @@ public class PlayerAgent : NetworkBehaviour
     {
         while (agent == null) yield return null;
         MatchManager.Instance.ServerRename(agent, clean);
-    }
-
-    [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner, Delivery = RpcDelivery.Unreliable)]
-    void SteerRpc(ushort steer)
-    {
-        if (agent?.Bird == null) return;
-        agent.Bird.Move = Quaternion.Euler(0f, (steer & 255) * 360f / 256f, 0f) * Vector3.forward * ((steer >> 8 & 15) / 15f);
-        agent.Bird.Sprint = (steer & 1 << 12) != 0;
-    }
-
-    [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
-    void PeckRpc()
-    {
-        if (agent != null) MatchManager.Instance.TryPeck(agent);
-    }
-
-    [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
-    void ShootRpc(Vector3 aim)
-    {
-        if (agent != null) MatchManager.Instance.TryShoot(agent, aim);
     }
 }
 

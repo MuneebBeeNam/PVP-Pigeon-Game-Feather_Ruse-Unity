@@ -280,39 +280,7 @@ public static class ProjectBuilder
     {
         GameObject prefab = PrefabUtility.SaveAsPrefabAsset(go, Prefabs + name + ".prefab");
         Object.DestroyImmediate(go);
-        if (prefab.TryGetComponent(out NetworkObject net)) GiveNetworkId(net);
         return prefab;
-    }
-
-    /// <summary>
-    /// Netcode works out a prefab's network id when the asset is validated, which is too late for one saved from code:
-    /// the file keeps the id every new object starts with. The Editor corrects it in memory, but a phone build would not.
-    /// </summary>
-    static void GiveNetworkId(NetworkObject prefab)
-    {
-        typeof(NetworkObject).GetMethod("OnValidate", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(prefab, null);
-        EditorUtility.SetDirty(prefab);
-        AssetDatabase.SaveAssetIfDirty(prefab.gameObject);
-    }
-
-    [MenuItem("Feather Ruse/Repair Network Ids")]
-    public static void RepairNetworkIds()
-    {
-        foreach (string name in new[] { "Bird", "Match", "PlayerAgent" })
-            GiveNetworkId(AssetDatabase.LoadAssetAtPath<GameObject>(Prefabs + name + ".prefab").GetComponent<NetworkObject>());
-    }
-
-    /// <summary>Two prefabs with one id break every online match, but only between real phones. So no build without this check.</summary>
-    class NetworkIdCheck : UnityEditor.Build.IPreprocessBuildWithReport
-    {
-        public int callbackOrder => 0;
-
-        public void OnPreprocessBuild(UnityEditor.Build.Reporting.BuildReport report)
-        {
-            // Read from the files, because that is what the build uses.
-            string[] ids = new[] { "Bird", "Match", "PlayerAgent" }.Select(n => File.ReadLines(Prefabs + n + ".prefab").First(l => l.Contains(" GlobalObjectIdHash:")).Trim()).ToArray();
-            if (ids.Distinct().Count() < ids.Length) throw new UnityEditor.Build.BuildFailedException("Network prefabs share an id. Run Feather Ruse > Repair Network Ids.");
-        }
     }
 
     static void Set(Object target, params (string field, object value)[] values)

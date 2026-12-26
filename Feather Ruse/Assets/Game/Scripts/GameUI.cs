@@ -321,7 +321,8 @@ public partial class GameUI : MonoBehaviour
         codeBox = code.gameObject;
         Label(code, "Match code", 26, Palette.Text, new Vector2(0, 38), new Vector2(340, 36));
         codeText = Label(code, "", 56, Palette.Amber, new Vector2(0, -18), new Vector2(340, 70), FontStyles.Bold);
-        startButton = MakeButton(t, "Start match", Palette.Rust, new Vector2(0, 220), new Vector2(420, 110), StartMatch, 46, new Vector2(0.5f, 0f)).gameObject;
+        startButton = MakeButton(t, "Start match", Color.white, new Vector2(0, 220), new Vector2(420, 110), StartMatch, 46, new Vector2(0.5f, 0f)).gameObject;
+        startButton.GetComponent<Image>().sprite = triggerPlate;
 
         BuildTouch(t);
     }
@@ -385,9 +386,9 @@ public partial class GameUI : MonoBehaviour
         resultsTitle = Label(p, "", 68, Palette.Amber, new Vector2(0, 350), new Vector2(800, 100), FontStyles.Bold);
         resultsList = Label(p, "", 42, Palette.Text, new Vector2(0, 60), new Vector2(620, 440));
         resultsList.alignment = TextAlignmentOptions.TopLeft;
-        again = MakeButton(p, "Play again", Palette.Steel, new Vector2(0, -240), new Vector2(560, 104), StartMatch);
+        again = Plain(p, "Play again", triggerPlate, new Vector2(0, -240), new Vector2(560, 108), StartMatch);
         resultsWait = Label(p, "Waiting for the host", 36, Palette.Text, new Vector2(0, -240), new Vector2(600, 60));
-        MakeButton(p, "Leave", Palette.Slate, new Vector2(0, -362), new Vector2(560, 92), Leave);
+        Plain(p, "Leave", plate, new Vector2(0, -362), new Vector2(560, 96), Leave);
         results.SetActive(false);
     }
 

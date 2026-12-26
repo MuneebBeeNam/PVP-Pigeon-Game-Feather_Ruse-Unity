@@ -73,7 +73,16 @@ public class GameBoot : MonoBehaviour
         while (loading) yield return null;
         if (index == loadedMap || index < 0 || index >= catalog.maps.Length) yield break;
         loading = true;
-        if (loadedMap >= 0) yield return SceneManager.UnloadSceneAsync(catalog.maps[loadedMap].sceneName);
+        if (loadedMap >= 0)
+        {
+            // A joined player who had another map open has already been sent the match, and it was created in the map
+            // that is about to go. Move it to safety first.
+            Scene old = SceneManager.GetSceneByName(catalog.maps[loadedMap].sceneName);
+            SceneManager.SetActiveScene(gameObject.scene);
+            foreach (GameObject root in old.GetRootGameObjects())
+                if (root.TryGetComponent(out NetworkObject _)) SceneManager.MoveGameObjectToScene(root, gameObject.scene);
+            yield return SceneManager.UnloadSceneAsync(old);
+        }
         string scene = catalog.maps[index].sceneName;
         yield return SceneManager.LoadSceneAsync(scene, LoadSceneMode.Additive);
         // The map owns the fog, sky and ambient light.

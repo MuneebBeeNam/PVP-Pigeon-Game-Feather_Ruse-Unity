@@ -9,6 +9,9 @@ public struct BirdInput
     public Vector3 Move;
     /// <summary>Tap to take off, hold to climb, let go to glide.</summary>
     public bool Flap;
+    /// <summary>With a gun out the bird faces where it aims instead of where it goes.</summary>
+    public bool Aiming;
+    public float Yaw, Pitch;
 }
 
 /// <summary>
@@ -64,9 +67,20 @@ public class BirdFlight
         if (Mode != BirdMode.Air) Energy = Mathf.Min(1f, Energy + dt / RestSeconds);
 
         Vector3 way = Mode == BirdMode.Perch ? input.Move : new Vector3(Velocity.x, 0f, Velocity.z);
-        if (way.sqrMagnitude > 0.09f)
+        if (input.Aiming) Facing = Mathf.MoveTowardsAngle(Facing, input.Yaw, 900f * dt);
+        else if (way.sqrMagnitude > 0.09f)
             Facing = Mathf.MoveTowardsAngle(Facing, Quaternion.LookRotation(way).eulerAngles.y, (Mode == BirdMode.Air ? 270f : 480f) * dt);
         body.transform.rotation = Quaternion.Euler(0f, Facing, 0f);
+    }
+
+    /// <summary>Thrown by a blast.</summary>
+    public void Shove(Vector3 push)
+    {
+        Velocity += push;
+        if (push.y < 1.5f) return;
+        Mode = BirdMode.Air;
+        perch = null;
+        sinceTakeoff = 0f;
     }
 
     static float GroundSpeed(float push) => push <= WalkPush

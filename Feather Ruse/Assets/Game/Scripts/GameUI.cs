@@ -10,7 +10,7 @@ using UnityEngine.InputSystem.OnScreen;
 using UnityEngine.UI;
 
 /// <summary>Title, HUD, menu and results. Built in code for landscape at 1920 x 1080, scaled to the screen height.</summary>
-public class GameUI : MonoBehaviour
+public partial class GameUI : MonoBehaviour
 {
     enum Screen { Title, Busy, Play }
 
@@ -19,12 +19,15 @@ public class GameUI : MonoBehaviour
     /// <summary>Show the stick and touch buttons. Off on desktop; the Editor can turn it on to test.</summary>
     public static bool TouchControls { get; set; }
 
+    [Tooltip("Side views of the guns, in the order Pistol, Rocket, Sniper.")]
+    [SerializeField] Sprite[] gunIcons;
+
     Sprite rounded, circle;
     RectTransform safe;
     GameObject title, busy, hud, touch, menu, results, startButton, codeBox;
     TMP_Text busyText, notice, timer, goal, scores, toast, resultsTitle, resultsList, codeText, resultsWait;
     TMP_InputField nameField, codeField;
-    Image energy, fade;
+    Image fade;
     readonly List<Image> mapButtons = new();
     CanvasGroup toastGroup;
     Button again;
@@ -35,7 +38,7 @@ public class GameUI : MonoBehaviour
 
     void Awake()
     {
-        TouchControls = Application.isMobilePlatform;
+        TouchControls = UnityEngine.Device.Application.isMobilePlatform; // also true in the Editor's device simulator
         MenuOpen = false;
         rounded = Shape(64, 20f);
         circle = Shape(128, 64f);
@@ -43,8 +46,17 @@ public class GameUI : MonoBehaviour
         Show(Screen.Title);
     }
 
-    void OnEnable() => MatchManager.Ready += Bind;
-    void OnDisable() => MatchManager.Ready -= Bind;
+    void OnEnable()
+    {
+        MatchManager.Ready += Bind;
+        ListenToCombat(true);
+    }
+
+    void OnDisable()
+    {
+        MatchManager.Ready -= Bind;
+        ListenToCombat(false);
+    }
 
     void Start() => NetworkManager.Singleton.OnClientStopped += OnStopped;
 
@@ -137,6 +149,8 @@ public class GameUI : MonoBehaviour
         title.SetActive(s == Screen.Title);
         busy.SetActive(s == Screen.Busy);
         hud.SetActive(s == Screen.Play);
+        ShowPractice(false);
+        ResetCombat();
         if (s != Screen.Play) results.SetActive(false);
         fadeLevel = 1f;
     }
@@ -148,7 +162,7 @@ public class GameUI : MonoBehaviour
         fade.enabled = fadeLevel > 0f;
 
         PlayerAgent me = PlayerAgent.Local;
-        bool inMatch = me != null && me.Bird != null && match != null && match.IsSpawned;
+        bool inMatch = me != null && me.Joined && match != null && match.IsSpawned;
         if (inMatch && !hud.activeSelf) Show(Screen.Play);
         if (!inMatch) return;
 
@@ -156,7 +170,12 @@ public class GameUI : MonoBehaviour
         if (state != lastState)
         {
             lastState = state;
-            if (state == MatchState.Ended) GameAudio.Play(Sfx.Finish);
+            if (state == MatchState.Ended) GameAudio.Play(Sfx.MatchEnd);
+            if (state == MatchState.Playing)
+            {
+                ResetCombat();
+                Toast("You look like any pigeon until you draw a gun");
+            }
         }
         if (touch.activeSelf != TouchControls) touch.SetActive(TouchControls);
 
@@ -169,9 +188,8 @@ public class GameUI : MonoBehaviour
         timer.color = state == MatchState.Playing && left <= 20 ? Palette.Amber : Palette.Text;
         goal.text = state == MatchState.Lobby
             ? host ? "Start when everyone is in" : "Waiting for the host to start"
-            : "Hold Flap to climb, let go to land";
-        energy.fillAmount = me.Bird.Energy;
-        energy.color = Color.Lerp(Palette.Rust, Palette.Text, me.Bird.Energy * 3f);
+            : OnlineSession.Practising ? $"First to {match.winScore}  -  {OnlineSession.PracticeLevel} rivals" : $"First to {match.winScore}";
+        UpdateCombat(me, state);
 
         List<ScoreEntry> ranked = Ranked();
         scores.text = Table(ranked.Take(4), me.OwnerClientId);
@@ -229,11 +247,13 @@ public class GameUI : MonoBehaviour
         RectTransform pad = Stretch("LookPad", root);
         pad.gameObject.AddComponent<Image>().color = Color.clear;
         pad.gameObject.AddComponent<LookPad>();
+        BuildScope(root);
         safe = Stretch("Safe", root);
         safe.gameObject.AddComponent<SafeArea>();
 
         BuildHud();
         BuildTitle();
+        BuildPractice();
         BuildBusy();
         BuildResults(root);
         BuildMenu(root);
@@ -268,7 +288,7 @@ public class GameUI : MonoBehaviour
         codeField = Field(panel, "Match code", new Vector2(-105, -212), new Vector2(370, 88), 8);
         codeField.characterValidation = TMP_InputField.CharacterValidation.Alphanumeric;
         MakeButton(panel, "Join", Palette.Steel, new Vector2(192, -212), new Vector2(196, 88), () => PlayJoin(codeField.text));
-        MakeButton(panel, "Practice offline", Palette.Slate, new Vector2(0, -312), new Vector2(580, 88), PlayPractice);
+        MakeButton(panel, "Practice offline", Palette.Slate, new Vector2(0, -312), new Vector2(580, 88), () => ShowPractice(true));
         notice = Label(panel, "", 28, Palette.Amber, new Vector2(0, -410), new Vector2(600, 90));
     }
 
@@ -295,22 +315,18 @@ public class GameUI : MonoBehaviour
         RectTransform t = Stretch("Hud", safe);
         hud = t.gameObject;
 
-        RectTransform top = Panel(t, new Vector2(0.5f, 1f), new Vector2(0, -86), new Vector2(640, 132), Palette.Ink.Alpha(0.6f));
-        timer = Label(top, "", 60, Palette.Text, new Vector2(0, 24), new Vector2(600, 70), FontStyles.Bold);
-        goal = Label(top, "", 30, Palette.Text, new Vector2(0, -34), new Vector2(620, 44));
+        RectTransform top = Panel(t, new Vector2(0.5f, 1f), new Vector2(0, -104), new Vector2(640, 168), Palette.Ink.Alpha(0.6f));
+        timer = Label(top, "", 60, Palette.Text, new Vector2(0, 42), new Vector2(600, 70), FontStyles.Bold);
+        goal = Label(top, "", 30, Palette.Text, new Vector2(0, -14), new Vector2(620, 44));
+        disguise = Label(top, "", 28, Palette.Text, new Vector2(0, -54), new Vector2(620, 40));
 
         RectTransform board = Panel(t, new Vector2(0f, 1f), new Vector2(214, -134), new Vector2(380, 228), Palette.Ink.Alpha(0.6f));
         scores = Label(board, "", 32, Palette.Text, new Vector2(0, -4), new Vector2(330, 196));
         scores.alignment = TextAlignmentOptions.TopLeft;
 
-        // Wing energy sits by the flap thumb on phones and works as a plain bar everywhere.
-        RectTransform bar = Panel(t, new Vector2(0.5f, 0f), new Vector2(0, 56), new Vector2(420, 26), Palette.Ink.Alpha(0.6f));
-        energy = Picture(bar, "Energy", Texture2DSprite(), Palette.Text);
-        Place(energy.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(404, 10));
-        energy.type = Image.Type.Filled;
-        energy.fillMethod = Image.FillMethod.Horizontal;
+        BuildCombat(t);
 
-        RectTransform banner = Panel(t, new Vector2(0.5f, 1f), new Vector2(0, -206), new Vector2(900, 74), Palette.Ink.Alpha(0.75f));
+        RectTransform banner = Panel(t, new Vector2(0.5f, 1f), new Vector2(0, -246), new Vector2(900, 74), Palette.Ink.Alpha(0.75f));
         toastGroup = banner.gameObject.AddComponent<CanvasGroup>();
         toastGroup.alpha = 0f;
         toastGroup.blocksRaycasts = false;
@@ -322,7 +338,7 @@ public class GameUI : MonoBehaviour
         codeBox = code.gameObject;
         Label(code, "Match code", 26, Palette.Text, new Vector2(0, 38), new Vector2(340, 36));
         codeText = Label(code, "", 56, Palette.Amber, new Vector2(0, -18), new Vector2(340, 70), FontStyles.Bold);
-        startButton = MakeButton(t, "Start match", Palette.Rust, new Vector2(0, 176), new Vector2(420, 110), StartMatch, 46, new Vector2(0.5f, 0f)).gameObject;
+        startButton = MakeButton(t, "Start match", Palette.Rust, new Vector2(0, 220), new Vector2(420, 110), StartMatch, 46, new Vector2(0.5f, 0f)).gameObject;
 
         BuildTouch(t);
     }
@@ -342,10 +358,12 @@ public class GameUI : MonoBehaviour
         stick.movementRange = 105;
         knob.gameObject.SetActive(true);
 
-        HoldButton flap = Round(t, "Flap", Palette.Steel, new Vector2(-210, 230), 250);
+        // Flap and Fire sit side by side under the right thumb, and dragging either of them aims.
+        HoldButton flap = Round(t, "Flap", Palette.Steel, new Vector2(-150, 200), 220);
+        flap.Aims = true;
         flap.Down = () => PlayerControls.Instance.FlapHeld = true;
         flap.Up = () => { if (PlayerControls.Instance != null) PlayerControls.Instance.FlapHeld = false; };
-        Round(t, "Peck", Palette.Slate, new Vector2(-430, 150), 150).Down = () => PlayerControls.Instance.Peck();
+        BuildGunButtons(t);
         touch.SetActive(TouchControls);
     }
 

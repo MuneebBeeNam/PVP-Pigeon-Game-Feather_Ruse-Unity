@@ -13,6 +13,15 @@ public static class OnlineSession
 
     public static string Code => session?.Code;
     public static bool Online => session != null;
+    /// <summary>Playing alone against computer rivals.</summary>
+    public static bool Practising { get; private set; }
+
+    /// <summary>How good the computer rivals are in practice. Kept on this device.</summary>
+    public static BotLevel PracticeLevel
+    {
+        get => (BotLevel)UnityEngine.Mathf.Clamp(UnityEngine.PlayerPrefs.GetInt("bots", (int)BotLevel.Normal), 0, (int)BotLevel.Hard);
+        set => UnityEngine.PlayerPrefs.SetInt("bots", (int)value);
+    }
 
     public static async Task HostAsync()
     {
@@ -39,6 +48,7 @@ public static class OnlineSession
     {
         NetworkManager net = NetworkManager.Singleton;
         ((UnityTransport)net.NetworkConfig.NetworkTransport).SetConnectionData("127.0.0.1", 0, "127.0.0.1");
+        Practising = true;
         if (!net.StartHost()) throw new InvalidOperationException("Could not start the practice match.");
     }
 
@@ -46,6 +56,7 @@ public static class OnlineSession
     {
         ISession leaving = session;
         session = null;
+        Practising = false;
         if (leaving != null)
         {
             // The session service shuts netcode down itself.

@@ -81,7 +81,7 @@ public class GameBoot : MonoBehaviour
 
     void LateUpdate()
     {
-        bool playing = PlayerAgent.Local != null && PlayerAgent.Local.Bird != null;
+        bool playing = PlayerAgent.Local != null && PlayerAgent.Local.Joined;
         if (titleCamera.activeSelf == playing) titleCamera.SetActive(!playing);
         if (playCamera.activeSelf != playing) playCamera.SetActive(playing);
         if (playing || MapRoot.Current == null) return;

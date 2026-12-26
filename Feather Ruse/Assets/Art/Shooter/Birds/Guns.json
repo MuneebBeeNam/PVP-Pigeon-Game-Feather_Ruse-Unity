@@ -69,6 +69,16 @@
    "glowTexture": "",
    "glowColor": "",
    "glow": 0
+  },
+  {
+   "name": "PadGlow",
+   "texture": "",
+   "color": "F2A33A",
+   "smooth": 0.4,
+   "metal": 0.0,
+   "glowTexture": "",
+   "glowColor": "F2A33A",
+   "glow": 1.6
   }
  ],
  "muzzles": [

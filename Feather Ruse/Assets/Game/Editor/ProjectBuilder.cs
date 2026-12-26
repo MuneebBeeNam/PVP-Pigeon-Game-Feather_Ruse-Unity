@@ -191,12 +191,31 @@ public static class ProjectBuilder
         void Ensure(string action, string path)
         {
             InputAction a = map.FindAction(action, true);
-            if (a.bindings.All(b => b.path != path)) a.AddBinding(path, groups: path.StartsWith("<Keyboard>") ? "Keyboard&Mouse" : "Gamepad");
+            if (a.bindings.All(b => b.path != path)) a.AddBinding(path, groups: path.StartsWith("<Gamepad>") ? "Gamepad" : "Keyboard&Mouse");
         }
         Drop("Look", "<Pointer>/delta");
         Drop("Attack", "<Mouse>/leftButton");
         Drop("Attack", "<Touchscreen>/primaryTouch/tap");
+        Drop("Attack", "<Keyboard>/enter");
+        Drop("Attack", "<Gamepad>/buttonWest");
+        Drop("Previous", "<Keyboard>/1");
+        Drop("Next", "<Keyboard>/2");
         Ensure("Attack", "<Keyboard>/f");
+        Ensure("Attack", "<Gamepad>/rightTrigger");
+        foreach (string name in new[] { "Zoom", "Reload", "Hide", "Pistol", "Rocket", "Sniper" })
+            if (map.FindAction(name) == null) map.AddAction(name, InputActionType.Button);
+        Ensure("Zoom", "<Mouse>/rightButton");
+        Ensure("Zoom", "<Gamepad>/leftTrigger");
+        Ensure("Reload", "<Keyboard>/r");
+        Ensure("Reload", "<Gamepad>/buttonWest");
+        Ensure("Hide", "<Keyboard>/q");
+        Ensure("Hide", "<Gamepad>/dpad/down");
+        Ensure("Pistol", "<Keyboard>/1");
+        Ensure("Pistol", "<Gamepad>/dpad/left");
+        Ensure("Rocket", "<Keyboard>/2");
+        Ensure("Rocket", "<Gamepad>/dpad/up");
+        Ensure("Sniper", "<Keyboard>/3");
+        Ensure("Sniper", "<Gamepad>/dpad/right");
         string json = asset.ToJson().Replace("\"interactions\": \"Hold\"", "\"interactions\": \"\"");
         System.IO.File.WriteAllText(Actions, json);
         AssetDatabase.ImportAsset(Actions);
@@ -268,18 +287,11 @@ public static class ProjectBuilder
         harness.shadowCastingMode = ShadowCastingMode.Off;
         wings.enabled = harness.enabled = false;
 
-        GameObject rack = Import("Birds/Guns.fbx");
-        PrefabUtility.UnpackPrefabInstance(rack, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
-        Dress(rack, materials);
+        GameObject rack = GunRack();
         var guns = new List<Object>();
         foreach (string n in new[] { "Pistol", "RocketLauncher", "Sniper" })
         {
-            // The holder turns; the imported mesh keeps the rotation it came with.
-            var holder = new GameObject(n);
-            holder.transform.SetParent(go.transform, false);
-            Transform gun = rack.GetComponentsInChildren<Transform>().First(t => t.name == n && t.GetComponent<MeshRenderer>() != null);
-            gun.SetParent(holder.transform, false);
-            gun.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+            GameObject holder = Gun(rack, n, go.transform);
             Transform muzzle = new GameObject("Muzzle").transform;
             muzzle.SetParent(holder.transform, false);
             muzzle.localPosition = Points(sheet.muzzles.First(m => m.kind == n))[0];
@@ -293,12 +305,93 @@ public static class ProjectBuilder
         return SavePrefab(go, "Bird");
     }
 
+    /// <summary>One part of the gun sheet, on a holder that turns; the mesh keeps the rotation it came with.</summary>
+    static GameObject Gun(GameObject rack, string name, Transform parent)
+    {
+        var holder = new GameObject(name);
+        holder.transform.SetParent(parent, false);
+        Transform gun = Object.Instantiate(rack.GetComponentsInChildren<MeshRenderer>(true).First(r => r.name == name).transform, holder.transform, false);
+        gun.localPosition = Vector3.zero;
+        gun.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+        return holder;
+    }
+
+    static GameObject GunRack()
+    {
+        GameObject rack = Import("Birds/Guns.fbx");
+        PrefabUtility.UnpackPrefabInstance(rack, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+        Dress(rack, Materials(Read("Birds/Guns.json"), "Birds"));
+        return rack;
+    }
+
+    static GameObject BuildPad()
+    {
+        GameObject rack = GunRack(), go = new("Pad");
+        Gun(rack, "Pad", go.transform);
+        Transform turner = new GameObject("Turner").transform;
+        turner.SetParent(go.transform, false);
+        Object[] guns = { Gun(rack, "RocketLauncher", turner), Gun(rack, "Sniper", turner) };
+        Object.DestroyImmediate(rack);
+        Set(go.AddComponent<WeaponPad>(), ("guns", guns), ("turner", turner));
+        return SavePrefab(go, "Pad");
+    }
+
+    static GameObject BuildRocket()
+    {
+        GameObject rack = GunRack(), go = new("Rocket");
+        Gun(rack, "Rocket", go.transform);
+        Object.DestroyImmediate(rack);
+        return SavePrefab(go, "Rocket");
+    }
+
+    /// <summary>See-through picture that needs no light. Glowing ones add to what is behind them.</summary>
+    static Material EffectMaterial(string name, string picture, bool adds) => Mat(name, "Universal Render Pipeline/Particles/Unlit", m =>
+    {
+        m.SetTexture("_BaseMap", picture == null ? AssetDatabase.GetBuiltinExtraResource<Texture2D>("Default-Particle.psd") : Tex(picture, "Birds"));
+        m.SetColor("_BaseColor", Color.white * (adds ? 1.6f : 1f));
+        m.SetFloat("_Surface", 1f);
+        m.SetFloat("_Blend", adds ? 2f : 0f);
+        m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+        m.SetFloat("_DstBlend", (float)(adds ? BlendMode.One : BlendMode.OneMinusSrcAlpha));
+        m.SetFloat("_ZWrite", 0f);
+        m.SetFloat("_Cull", (float)CullMode.Off);
+        m.SetOverrideTag("RenderType", "Transparent");
+        m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        m.renderQueue = (int)RenderQueue.Transparent;
+    });
+
+    const string Sounds = "Assets/Audio/";
+
+    /// <summary>Hands every recording in Assets/Audio to the player. Names decide what each one is for: Name_1, Name_2 and so on.</summary>
+    static void FillAudio(GameAudio audio)
+    {
+        AudioClip Clip(string name) => AssetDatabase.LoadAssetAtPath<AudioClip>(Sounds + name + ".wav") ?? AssetDatabase.LoadAssetAtPath<AudioClip>(Sounds + name + ".ogg");
+        var so = new SerializedObject(audio);
+        so.FindProperty("music").objectReferenceValue = Clip("Music_1");
+        so.FindProperty("wind").objectReferenceValue = Clip("CityWind_1");
+        so.FindProperty("rocketFly").objectReferenceValue = Clip("RocketFly_1");
+        SerializedProperty list = so.FindProperty("sounds");
+        var ids = (Sfx[])Enum.GetValues(typeof(Sfx));
+        list.arraySize = ids.Length;
+        for (int i = 0; i < ids.Length; i++)
+        {
+            SerializedProperty s = list.GetArrayElementAtIndex(i), takes = s.FindPropertyRelative("takes");
+            s.FindPropertyRelative("id").intValue = (int)ids[i];
+            AudioClip[] found = Enumerable.Range(1, 9).Select(n => Clip(ids[i] + "_" + n)).Where(c => c != null).ToArray();
+            if (found.Length == 0) Debug.LogWarning("No recording for " + ids[i] + " in " + Sounds);
+            takes.arraySize = found.Length;
+            for (int k = 0; k < found.Length; k++) takes.GetArrayElementAtIndex(k).objectReferenceValue = found[k];
+        }
+        so.ApplyModifiedPropertiesWithoutUndo();
+    }
+
     static GameObject BuildMatch(GameObject bird)
     {
         var go = new GameObject("Match");
         go.AddComponent<NetworkObject>();
         Set(go.AddComponent<MatchManager>(), ("birdPrefab", bird.GetComponent<Bird>()));
         go.AddComponent<FlockSync>();
+        Set(go.AddComponent<Combat>(), ("padPrefab", BuildPad().GetComponent<WeaponPad>()));
         return SavePrefab(go, "Match");
     }
 
@@ -370,6 +463,7 @@ public static class ProjectBuilder
         map.perches = sheet.perches.Select(l => new Perch { points = Points(l) }).ToArray();
         Physics.SyncTransforms();
         map.spots = FindSpots(map);
+        map.pads = FindPads();
 
         LightRoof(root, theme, map);
         string path = Scenes + "Rooftop" + name + ".unity";
@@ -378,6 +472,33 @@ public static class ProjectBuilder
         EditorSceneManager.SaveScene(scene, path);
         AssetDatabase.SaveAssets();
         Debug.Log($"Rooftop {name}: {map.spots.Length} spots, {map.perches.Length} perches, {LightmapSettings.lightmaps.Length} lightmaps");
+    }
+
+    /// <summary>The better guns lie where whoever fetches them can be seen from most of the map.</summary>
+    static PadSpot[] FindPads() => new (Weapon gun, float x, float z)[]
+    {
+        (Weapon.Rocket, 0f, 5.5f),      // the open middle of the terrace
+        (Weapon.Rocket, 31f, -1.5f),    // the low roof across the street
+        (Weapon.Sniper, -13.5f, 1.5f),  // the edge of the stair block, above the terrace
+        (Weapon.Sniper, -5.5f, -35f),   // in front of the billboard
+    }.Select(p => Physics.Raycast(new Vector3(p.x, 28f, p.z), Vector3.down, out RaycastHit hit, 40f, Layers.Solid)
+        ? new PadSpot { weapon = p.gun, position = hit.point } : throw new InvalidOperationException("No roof under a pickup")).ToArray();
+
+    /// <summary>Moves the pickups in both saved maps without baking the light again.</summary>
+    [MenuItem("Feather Ruse/Update Pickups")]
+    public static void UpdatePads()
+    {
+        foreach (Theme t in Themes)
+        {
+            Scene scene = EditorSceneManager.OpenScene(Scenes + "Rooftop" + t.Name + ".unity", OpenSceneMode.Single);
+            var map = Object.FindAnyObjectByType<MapRoot>();
+            Physics.SyncTransforms();
+            map.pads = FindPads();
+            EditorUtility.SetDirty(map);
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+        }
+        EditorSceneManager.OpenScene(CoreScene);
     }
 
     /// <summary>Clear, level places on the roofs, spread out evenly.</summary>
@@ -609,9 +730,9 @@ public static class ProjectBuilder
         play.Lens.FieldOfView = 60f;
         play.Lens.FarClipPlane = 420f;
         var follow = play.gameObject.AddComponent<CinemachineThirdPersonFollow>();
-        follow.ShoulderOffset = new Vector3(0.45f, 0.25f, 0f);
-        follow.VerticalArmLength = 0.3f;
-        follow.CameraDistance = 3.9f;
+        follow.ShoulderOffset = new Vector3(0.6f, 0.12f, 0f);
+        follow.VerticalArmLength = 0.2f;
+        follow.CameraDistance = 4.3f;
         follow.CameraSide = 1f;
         follow.Damping = new Vector3(0.05f, 0.1f, 0.1f);
         follow.AvoidObstacles.Enabled = true;
@@ -620,9 +741,11 @@ public static class ProjectBuilder
         play.gameObject.SetActive(false);
 
         new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
-        new GameObject("Audio").AddComponent<GameAudio>();
+        FillAudio(new GameObject("Audio").AddComponent<GameAudio>());
+        Set(new GameObject("Effects").AddComponent<Effects>(), ("feather", EffectMaterial("Fx_Feather", "Feather", false)), ("smoke", EffectMaterial("Fx_Smoke", "Smoke", false)),
+            ("fire", EffectMaterial("Fx_Fire", "Smoke", true)), ("flash", EffectMaterial("Fx_Flash", "Flash", true)), ("glow", EffectMaterial("Fx_Glow", null, true)), ("rocketPrefab", BuildRocket()));
         var controls = new GameObject("Controls").AddComponent<PlayerControls>();
-        Set(controls, ("actions", AssetDatabase.LoadAssetAtPath<InputActionAsset>(Actions)), ("cameraTarget", target));
+        Set(controls, ("actions", AssetDatabase.LoadAssetAtPath<InputActionAsset>(Actions)), ("cameraTarget", target), ("playCamera", play));
 
         var catalog = AssetDatabase.LoadAssetAtPath<MapCatalog>(Data + "Maps.asset");
         if (catalog == null) AssetDatabase.CreateAsset(catalog = ScriptableObject.CreateInstance<MapCatalog>(), Data + "Maps.asset");
@@ -630,7 +753,8 @@ public static class ProjectBuilder
         EditorUtility.SetDirty(catalog);
         Set(new GameObject("Game").AddComponent<GameBoot>(), ("catalog", catalog), ("matchPrefab", match.GetComponent<MatchManager>()),
             ("titleCamera", title.gameObject), ("playCamera", play.gameObject));
-        new GameObject("UI").AddComponent<GameUI>();
+        Object[] icons = new[] { "Pistol", "RocketLauncher", "Sniper" }.Select(n => (Object)AssetDatabase.LoadAssetAtPath<Sprite>(Art + "Birds/Icon" + n + ".png")).ToArray();
+        Set(new GameObject("UI").AddComponent<GameUI>(), ("gunIcons", icons));
         EditorSceneManager.SaveScene(scene, CoreScene);
     }
 }

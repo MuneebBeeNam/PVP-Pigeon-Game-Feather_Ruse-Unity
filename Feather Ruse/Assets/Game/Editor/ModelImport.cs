@@ -7,7 +7,7 @@ public class ModelImport : AssetPostprocessor
     const string Market = "Assets/Art/Models/", Shooter = "Assets/Art/Shooter/";
 
     /// <summary>Raise this after changing a rule, and Unity imports everything again.</summary>
-    public override uint GetVersion() => 4;
+    public override uint GetVersion() => 5;
 
     void OnPreprocessModel()
     {
@@ -43,9 +43,16 @@ public class ModelImport : AssetPostprocessor
         }
         else if (assetPath.StartsWith(Shooter))
         {
-            bool sky = assetPath.EndsWith("/Sky.png");
+            string file = System.IO.Path.GetFileName(assetPath);
+            bool sky = file == "Sky.png", icon = file.StartsWith("Icon"), cutout = icon || file is "Feather.png" or "Smoke.png" or "Flash.png";
+            if (icon)
+            {
+                t.textureType = TextureImporterType.Sprite;
+                t.spriteImportMode = SpriteImportMode.Single;
+            }
+            t.alphaIsTransparency = cutout;
             t.mipmapEnabled = !sky;
-            t.wrapMode = TextureWrapMode.Repeat;
+            t.wrapMode = cutout ? TextureWrapMode.Clamp : TextureWrapMode.Repeat;
             t.anisoLevel = 2;
             t.maxTextureSize = sky ? 2048 : 1024;
             t.SetPlatformTextureSettings(new TextureImporterPlatformSettings

@@ -12,6 +12,7 @@ GameObject:
   - component: {fileID: 1754364291787515103}
   - component: {fileID: 4521131200501673554}
   - component: {fileID: 2562932638349599204}
+  - component: {fileID: 6258604502606536888}
   m_Layer: 0
   m_Name: Match
   m_TagString: Untagged
@@ -46,7 +47,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
-  GlobalObjectIdHash: 2427593825
+  GlobalObjectIdHash: 2140838224
   InScenePlacedSourceGlobalObjectIdHash: 0
   GhostObject: {fileID: 0}
   HasGhost: 0
@@ -82,6 +83,8 @@ MonoBehaviour:
   birdCount: 20
   minAgents: 4
   matchSeconds: 300
+  winScore: 20
+  outSeconds: 3.5
   Scores:
     UpdateTraits:
       MinSecondsBetweenUpdates: 0
@@ -99,3 +102,17 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::FlockSync
   ShowTopMostFoldoutHeaderGroup: 1
+--- !u!114 &6258604502606536888
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5389647664537332728}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6c266ff33aa625c4a92bbf43db81a65d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Combat
+  ShowTopMostFoldoutHeaderGroup: 1
+  padPrefab: {fileID: 3507927356163891348, guid: 8e7c89bc139341a4c8b6ca4ca72c2ec0, type: 3}

@@ -18,6 +18,12 @@ public abstract class TravellingBrain : IBirdBrain
 
     public abstract void Tick(Bird bird, float dt);
 
+    /// <summary>The bird was hit. by is null when nobody in particular did it.</summary>
+    public virtual void OnHurt(Bird bird, Vector3 from, Bird by) { }
+
+    /// <summary>A shot or a blast close by.</summary>
+    public virtual void Scare(Bird bird, Vector3 from) { }
+
     protected void Go(Bird bird, Vector3 to, bool fly)
     {
         target = to;
@@ -119,6 +125,7 @@ public abstract class TravellingBrain : IBirdBrain
 public class FlockBrain : TravellingBrain
 {
     int pecksLeft;
+    float calmUntil;
     bool travelling;
     float wait = Random.Range(0f, 3f);
 
@@ -146,26 +153,26 @@ public class FlockBrain : TravellingBrain
         else Go(bird, roll < 0.85f ? MapRoot.Current.RandomSpot() : RandomPerch(), true);
         travelling = true;
     }
-}
 
-/// <summary>A computer rival that fills an empty seat. It moves about much more than the flock does.</summary>
-public class RivalBrain : TravellingBrain
-{
-    bool travelling;
-    float wait = Random.Range(0.5f, 2f);
-
-    public override void Tick(Bird bird, float dt)
+    /// <summary>A shot landed close by: usually fly off, sometimes sit tight.</summary>
+    public override void Scare(Bird bird, Vector3 from)
     {
-        if (travelling)
+        if (Time.time < calmUntil) return;
+        calmUntil = Time.time + Random.Range(3f, 6f);
+        if (Random.value < 0.35f) return;
+        Vector3 best = MapRoot.Current.RandomSpot();
+        for (int i = 0; i < 4; i++) // the farther from the noise the better
         {
-            if (!Travel(bird, dt)) return;
-            travelling = false;
-            wait = Random.Range(0.5f, 3f);
+            Vector3 other = Random.value < 0.7f ? MapRoot.Current.RandomSpot() : RandomPerch();
+            if ((other - from).sqrMagnitude > (best - from).sqrMagnitude && (other - bird.transform.position).magnitude < 30f) best = other;
         }
-        bird.Input = default;
-        wait -= dt;
-        if (wait > 0f || MapRoot.Current == null) return;
-        Go(bird, Random.value < 0.6f ? MapRoot.Current.RandomSpot() : RandomPerch(), true);
+        Go(bird, best, true);
         travelling = true;
+    }
+
+    public override void OnHurt(Bird bird, Vector3 from, Bird by)
+    {
+        calmUntil = 0f;
+        Scare(bird, from);
     }
 }

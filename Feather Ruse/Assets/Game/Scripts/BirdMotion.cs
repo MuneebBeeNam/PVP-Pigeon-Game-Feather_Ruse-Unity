@@ -9,25 +9,49 @@ public struct BirdMotion : INetworkSerializable
     public BirdMode Mode;
     public bool Flapping;
     public int Pecks; // a small wrapping count, so a repeated packet does not peck twice
+    /// <summary>Only while a gun is out: how far up it points, in degrees.</summary>
+    public bool Aiming;
+    public float Pitch;
 
     public Vector3 At(float age) => Position + Velocity * age;
 
     // 13 bits over 88 m is 1.1 cm steps; 12 bits over 50 m of height is 1.2 cm.
     const float CentreX = 8f, CentreZ = -15f, HalfFlat = 44f, LowY = -18f, HighY = 32f, TopSpeed = 13f;
-    const int FlatBits = 13, HeightBits = 12, AngleBits = 8, SpeedBits = 7, PeckBits = 2;
+    const int FlatBits = 13, HeightBits = 12, AngleBits = 8, SpeedBits = 7, PeckBits = 2, PitchBits = 6;
+    const float MaxPitch = 70f;
+    const int PointBits = FlatBits * 2 + HeightBits;
     public const int PeckMask = (1 << PeckBits) - 1;
     /// <summary>The most room one bird can take, in bits.</summary>
-    public const int MaxBits = FlatBits * 2 + HeightBits + AngleBits + PeckBits + 4 + SpeedBits * 3;
+    public const int MaxBits = PointBits + AngleBits + PeckBits + 5 + PitchBits + SpeedBits * 3;
+
+    /// <summary>Points outside this box can't be packed.</summary>
+    public static readonly Bounds Room = new(new Vector3(CentreX, (LowY + HighY) / 2f, CentreZ), new Vector3(HalfFlat * 2f, HighY - LowY, HalfFlat * 2f));
+
+    public static void WritePoint(ref Bits bits, Vector3 p)
+    {
+        bits.Write(Pack(p.x, CentreX - HalfFlat, CentreX + HalfFlat, FlatBits), FlatBits);
+        bits.Write(Pack(p.z, CentreZ - HalfFlat, CentreZ + HalfFlat, FlatBits), FlatBits);
+        bits.Write(Pack(p.y, LowY, HighY, HeightBits), HeightBits);
+    }
+
+    public static Vector3 ReadPoint(ref Bits bits)
+    {
+        Vector3 p;
+        p.x = Unpack(bits.Read(FlatBits), CentreX - HalfFlat, CentreX + HalfFlat, FlatBits);
+        p.z = Unpack(bits.Read(FlatBits), CentreZ - HalfFlat, CentreZ + HalfFlat, FlatBits);
+        p.y = Unpack(bits.Read(HeightBits), LowY, HighY, HeightBits);
+        return p;
+    }
 
     public void Write(ref Bits bits)
     {
-        bits.Write(Pack(Position.x, CentreX - HalfFlat, CentreX + HalfFlat, FlatBits), FlatBits);
-        bits.Write(Pack(Position.z, CentreZ - HalfFlat, CentreZ + HalfFlat, FlatBits), FlatBits);
-        bits.Write(Pack(Position.y, LowY, HighY, HeightBits), HeightBits);
+        WritePoint(ref bits, Position);
         bits.Write(PackAngle(Facing), AngleBits);
         bits.Write(Pecks, PeckBits);
         bits.Write((int)Mode, 2);
         bits.Write(Flapping ? 1 : 0, 1);
+        bits.Write(Aiming ? 1 : 0, 1);
+        if (Aiming) bits.Write(Pack(Pitch, -MaxPitch, MaxPitch, PitchBits), PitchBits);
         int x = PackSpeed(Velocity.x), y = PackSpeed(Velocity.y), z = PackSpeed(Velocity.z), still = PackSpeed(0f);
         bool moving = x != still || y != still || z != still;
         bits.Write(moving ? 1 : 0, 1);
@@ -40,13 +64,13 @@ public struct BirdMotion : INetworkSerializable
     public static BirdMotion Read(ref Bits bits)
     {
         var m = new BirdMotion();
-        m.Position.x = Unpack(bits.Read(FlatBits), CentreX - HalfFlat, CentreX + HalfFlat, FlatBits);
-        m.Position.z = Unpack(bits.Read(FlatBits), CentreZ - HalfFlat, CentreZ + HalfFlat, FlatBits);
-        m.Position.y = Unpack(bits.Read(HeightBits), LowY, HighY, HeightBits);
+        m.Position = ReadPoint(ref bits);
         m.Facing = bits.Read(AngleBits) * 360f / (1 << AngleBits);
         m.Pecks = bits.Read(PeckBits);
         m.Mode = (BirdMode)Mathf.Min(bits.Read(2), 2);
         m.Flapping = bits.Read(1) == 1;
+        m.Aiming = bits.Read(1) == 1;
+        if (m.Aiming) m.Pitch = Unpack(bits.Read(PitchBits), -MaxPitch, MaxPitch, PitchBits);
         if (bits.Read(1) == 0) return m;
         m.Velocity.x = UnpackSpeed(bits.Read(SpeedBits));
         m.Velocity.z = UnpackSpeed(bits.Read(SpeedBits));
@@ -108,12 +132,13 @@ public class MotionTrack
 
     bool Drifted(BirdMotion now)
     {
-        if (now.Mode != sent.Mode || now.Pecks != sent.Pecks || now.Flapping != sent.Flapping) return true;
+        if (now.Mode != sent.Mode || now.Pecks != sent.Pecks || now.Flapping != sent.Flapping || now.Aiming != sent.Aiming) return true;
         bool still = now.Velocity == Vector3.zero;
         if (still != (sent.Velocity == Vector3.zero)) return true;
         float slack = still ? 0.06f : now.Mode == BirdMode.Air ? 0.22f : 0.15f;
         return (now.Position - sent.At(Time.time - sentAt)).sqrMagnitude > slack * slack
-            || Mathf.Abs(Mathf.DeltaAngle(now.Facing, sent.Facing)) > TurnDegrees;
+            || Mathf.Abs(Mathf.DeltaAngle(now.Facing, sent.Facing)) > TurnDegrees
+            || Mathf.Abs(now.Pitch - sent.Pitch) > TurnDegrees;
     }
 }
 

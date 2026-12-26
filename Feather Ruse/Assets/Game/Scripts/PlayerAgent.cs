@@ -13,14 +13,36 @@ public class PlayerAgent : NetworkBehaviour
     const float SendInterval = 0.08f, KeepAlive = 0.5f;
 
     readonly NetworkVariable<NetworkObjectReference> bird = new(readPerm: NetworkVariableReadPermission.Owner);
+    readonly NetworkVariable<byte> health = new((byte)Weapons.MaxHealth, NetworkVariableReadPermission.Owner);
+
+    /// <summary>Raised on the player's own machine.</summary>
+    public static event System.Action<Vector3> Hurt;
+    public static event System.Action<HitKind> Confirmed;
+    public static event System.Action<Weapon> PickedUp;
 
     Agent agent; // server only
     readonly MotionTrack track = new();
     Bird tracked;
     float lastSend, heardAt;
     ushort sequence, received;
+    NetworkObject birdObject;
+    Bird current, geared;
+    Weapon told;
 
-    public Bird Bird => bird.Value.TryGet(out NetworkObject o, NetworkManager) ? o.GetComponent<Bird>() : null;
+    /// <summary>The pigeon this player is right now, or null while knocked out.</summary>
+    public Bird Bird
+    {
+        get
+        {
+            NetworkObject now = !IsSpawned ? null : bird.Value.TryGet(out NetworkObject o, NetworkManager) ? o : null;
+            if (now != birdObject || current == null) { birdObject = now; current = now != null ? now.GetComponent<Bird>() : null; }
+            return current;
+        }
+    }
+    /// <summary>True from the first bird on, so the view doesn't fall back to the title while knocked out.</summary>
+    public bool Joined { get; private set; }
+    public Arsenal Gear { get; } = new();
+    public float Health => health.Value;
 
     public override void OnNetworkSpawn()
     {
@@ -41,7 +63,67 @@ public class PlayerAgent : NetworkBehaviour
         // The match object may spawn just after the host's own player.
         if (IsSpawned && IsServer && agent == null && MatchManager.Instance != null)
             agent = MatchManager.Instance.ServerAddPlayer(this, OwnerClientId);
+        if (!IsSpawned || !IsOwner) return;
+        Bird mine = Bird;
+        if (mine != geared)
+        {
+            geared = mine;
+            Gear.Reset();
+            told = Weapon.None;
+        }
+        if (mine == null) return;
+        Joined = true;
+        if (Gear.Tick()) GameAudio.Reload(Gear.Held);
+        if (Gear.Held == told) return;
+        told = Gear.Held;
+        if (IsServer) mine.Armed.Value = told;
+        else ArmRpc(told);
     }
+
+    [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
+    void ArmRpc(Weapon w)
+    {
+        if (agent?.Bird == null || w > Weapon.Sniper || !agent.Gear.Has(w)) return;
+        agent.Gear.Select(w);
+        agent.Bird.Armed.Value = w;
+    }
+
+    [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
+    public void FireRpc(Weapon w, Vector3 from, Vector3 direction, byte slot)
+    {
+        if (agent != null && w <= Weapon.Sniper) Combat.Instance.ServerRemoteFire(agent, w, from, direction, slot);
+    }
+
+    /// <summary>Tell the player how much limited ammunition they have. The host's own player shares the same count.</summary>
+    public void ServerSendGear(Weapon pickedUp = Weapon.None) =>
+        GearRpc((byte)agent.Gear.Total(Weapon.Rocket), (byte)agent.Gear.Total(Weapon.Sniper), pickedUp);
+
+    [Rpc(SendTo.Owner, InvokePermission = RpcInvokePermission.Server)]
+    void GearRpc(byte rockets, byte rounds, Weapon pickedUp)
+    {
+        if (!IsServer)
+        {
+            Gear.SetTotal(Weapon.Rocket, rockets);
+            Gear.SetTotal(Weapon.Sniper, rounds);
+        }
+        if (pickedUp != Weapon.None) PickedUp?.Invoke(pickedUp);
+    }
+
+    public void ServerSetHealth(float value)
+    {
+        byte now = (byte)Mathf.Clamp(Mathf.CeilToInt(value), 0, 255);
+        if (health.Value != now) health.Value = now;
+    }
+
+    [Rpc(SendTo.Owner, InvokePermission = RpcInvokePermission.Server)]
+    public void HurtRpc(Vector3 from, Vector3 push)
+    {
+        if (push != Vector3.zero && Bird != null) Bird.Shove(push);
+        Hurt?.Invoke(from);
+    }
+
+    [Rpc(SendTo.Owner, InvokePermission = RpcInvokePermission.Server)]
+    public void ConfirmRpc(HitKind kind) => Confirmed?.Invoke(kind);
 
     /// <summary>A joined player flies on their own machine and tells the host where they are.</summary>
     void LateUpdate()
@@ -58,9 +140,10 @@ public class PlayerAgent : NetworkBehaviour
 
     public void ServerSync(Agent a)
     {
-        if (a.Bird == null) return;
-        a.Bird.FlownRemotely = !IsOwner;
         heardAt = 0f;
+        if (a.Bird == null) { bird.Value = new NetworkObjectReference((NetworkObject)null); return; }
+        a.Bird.FlownRemotely = !IsOwner;
+        health.Value = (byte)Weapons.MaxHealth;
         bird.Value = a.Bird.NetworkObject;
     }
 

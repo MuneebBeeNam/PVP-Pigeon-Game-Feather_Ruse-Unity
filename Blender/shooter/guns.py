@@ -1,4 +1,4 @@
-"""The three guns and the rocket they fire. All original designs.
+"""The three guns, the rocket they fire and the pad that guns are picked up from. All original designs.
 
 Run:  blender -b --factory-startup --python guns.py -- <output_dir>
 Barrels point along -Y (forward in Unity). The origin of each gun sits on the harness rail.
@@ -157,9 +157,23 @@ def sniper():
     return g.finish()
 
 
+def pad():
+    """A low round stand with a warm ring, bolted to the roof."""
+    g = Mesh("Pad")
+    g.rod((0, 0, 0), (0, 0, 0.05), 0.62, "GunBlack", 28)
+    g.rod((0, 0, 0.05), (0, 0, 0.09), 0.56, "GunSteel", 28, r2=0.5)
+    g.rod((0, 0, 0.09), (0, 0, 0.102), 0.46, "PadGlow", 28)
+    g.rod((0, 0, 0.102), (0, 0, 0.112), 0.38, "GunBlack", 28)
+    for k in range(6):
+        a = math.radians(60 * k + 30)
+        g.rod((0.585 * math.cos(a), 0.585 * math.sin(a), 0.05), (0.585 * math.cos(a), 0.585 * math.sin(a), 0.066), 0.022, "GunSteel", 6)
+    return g.finish()
+
+
 def build():
     skins()
-    return [pistol(), rocket_launcher(), sniper(), rocket_projectile()]
+    material("PadGlow", color="F2A33A", rough=0.6, glow="F2A33A", glow_strength=1.6)
+    return [pistol(), rocket_launcher(), sniper(), rocket_projectile(), pad()]
 
 
 if __name__ == "__main__":
@@ -172,7 +186,7 @@ if __name__ == "__main__":
     kit.export(os.path.join(kit.OUT, "Guns.fbx"), made)
     # The muzzle is the middle of the vertices at the very front.
     tips = []
-    for o in made:
+    for o in made[:4]:
         front = min(v.co.y for v in o.data.vertices)
         ring = [v.co for v in o.data.vertices if v.co.y < front + 0.004]
         tips.append({"kind": o.name, "points": kit.unity([(0, front, sum(c.z for c in ring) / len(ring))])})

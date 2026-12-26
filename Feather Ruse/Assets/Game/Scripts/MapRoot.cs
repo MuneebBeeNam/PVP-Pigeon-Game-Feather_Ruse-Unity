@@ -78,6 +78,8 @@ public class MapRoot : MonoBehaviour
     [Tooltip("Clear places to stand, found by the project builder.")]
     public Vector3[] spots;
     public Perch[] perches;
+    [Tooltip("Where rocket launchers and snipers can be picked up. At most eight.")]
+    public PadSpot[] pads = Array.Empty<PadSpot>();
     [Tooltip("What the title screen camera circles around.")]
     public Transform titleFocus;
 

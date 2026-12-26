@@ -32,7 +32,8 @@ public class BirdVisual : MonoBehaviour
     Joint trunk, neck, head, tail;
     readonly Joint[] legs = new Joint[2], feet = new Joint[2], wing1 = new Joint[2], wing2 = new Joint[2], wing3 = new Joint[2];
     Transform mount;
-    float seed, stride, beat, air, spread, effort, nod = 1f, pitch, roll, turn, lastYaw, glance, armed;
+    Transform[] muzzles;
+    float seed, kick, stride, beat, air, spread, effort, nod = 1f, pitch, roll, turn, lastYaw, glance, armed;
     Vector3 velocity, lastPosition;
 
     void Awake()
@@ -56,6 +57,7 @@ public class BirdVisual : MonoBehaviour
             wing3[i] = new Joint(model, Bone("Wing3" + side));
         }
         mount = Bone("Mount");
+        muzzles = System.Array.ConvertAll(guns, g => g.transform.Find("Muzzle"));
         seed = Random.value * 100f;
     }
 
@@ -64,9 +66,35 @@ public class BirdVisual : MonoBehaviour
         lastPosition = transform.position;
         lastYaw = transform.eulerAngles.y;
         bird.Pecked += OnPeck;
+        bird.Fired += OnFired;
     }
 
-    void OnDisable() => bird.Pecked -= OnPeck;
+    void OnDisable()
+    {
+        bird.Pecked -= OnPeck;
+        bird.Fired -= OnFired;
+    }
+
+    void OnFired(Weapon w, Vector3 end)
+    {
+        kick = 1f;
+        armed = 1f; // it may not have finished drawing on this machine
+        AimGun((int)w - 1);
+        Transform muzzle = muzzles[(int)w - 1];
+        // Through your own scope the shot leaves from just under the view.
+        Vector3 from = bird.Unseen ? bird.GunPoint - Vector3.up * 0.12f : muzzle.position;
+        GameAudio.Shot(w, from);
+        if (!bird.Unseen) Effects.Muzzle(from, muzzle.forward, w);
+        if (w != Weapon.Rocket) Effects.Tracer(from, end, w);
+    }
+
+    /// <summary>Guns ride on the harness but keep pointing where the bird aims, whatever the body does.</summary>
+    void AimGun(int gun)
+    {
+        Quaternion aim = transform.rotation * Quaternion.Euler(-bird.Motion.Pitch - kick * 9f, 0f, 0f);
+        guns[gun].transform.SetPositionAndRotation(mount.position - aim * Vector3.forward * (kick * 0.09f), aim);
+        guns[gun].transform.localScale = Vector3.one * Mathf.SmoothStep(0.3f, 1f, armed);
+    }
 
     void OnPeck()
     {
@@ -90,12 +118,14 @@ public class BirdVisual : MonoBehaviour
         bool flying = motion.Mode == BirdMode.Air;
         air = Mathf.MoveTowards(air, flying ? 1f : 0f, dt / (flying ? 0.12f : 0.18f));
         float speed = new Vector2(velocity.x, velocity.z).magnitude;
+        // With a gun out it can go sideways or backwards.
+        float ahead = Vector3.Dot(velocity, transform.forward), across = Vector3.Dot(velocity, transform.right);
         float gait = (1f - air) * Mathf.Clamp01(speed / BirdFlight.WalkSpeed);
         nod = Mathf.Min(1f, nod + dt / 0.45f);
         float peck = Mathf.Sin(nod * Mathf.PI) * (1f - air), tap = nod < 1f ? Mathf.Sin(nod * Mathf.PI * 4f) * 7f * peck : 0f;
 
         // Legs: a longer stride when running, so the feet never blur.
-        stride += speed * dt * 8.5f / (1f + 0.22f * Mathf.Max(0f, speed - BirdFlight.WalkSpeed));
+        stride += (ahead < -0.3f ? -speed : speed) * dt * 8.5f / (1f + 0.22f * Mathf.Max(0f, speed - BirdFlight.WalkSpeed));
         float swing = Mathf.Sin(stride);
         for (int i = 0; i < 2; i++)
         {
@@ -106,10 +136,10 @@ public class BirdVisual : MonoBehaviour
         }
 
         // Body: level in the air, nose up to climb, brake and land; leaning into turns.
-        float forward = Mathf.Clamp01(speed / BirdFlight.AirSpeed);
-        float wantPitch = flying ? Mathf.Lerp(-6f, 27f, forward) - Mathf.Clamp(velocity.y * 2.6f, -14f, 16f) : gait * Mathf.Lerp(0f, 7f, speed / BirdFlight.RunSpeed) + peck * 22f;
+        float forward = Mathf.Clamp(ahead / BirdFlight.AirSpeed, -0.5f, 1f);
+        float wantPitch = flying ? Mathf.LerpUnclamped(-6f, 27f, forward) - Mathf.Clamp(velocity.y * 2.6f, -14f, 16f) : gait * Mathf.Lerp(0f, 7f, speed / BirdFlight.RunSpeed) + peck * 22f;
         pitch = Ease(pitch, wantPitch, flying ? 7f : 14f, dt);
-        roll = Ease(roll, flying ? Mathf.Clamp(-turn * 0.2f, -42f, 42f) : swing * 2.5f * gait, 7f, dt);
+        roll = Ease(roll, flying ? Mathf.Clamp(-turn * (motion.Aiming ? 0.05f : 0.2f) - (motion.Aiming ? across * 3f : 0f), -42f, 42f) : swing * 2.5f * gait, 7f, dt);
         trunk.Turn(pitch, 0f, roll);
         float breathe = Mathf.Sin(Time.time * 2.2f + seed) * (1f - gait) * (1f - air);
         model.localPosition = new Vector3(0f, Mathf.Abs(Mathf.Cos(stride)) * 0.018f * gait, 0f);
@@ -124,10 +154,13 @@ public class BirdVisual : MonoBehaviour
         tail.Turn(-peck * 16f + Mathf.Sin(stride * 2f) * 2f * gait + air * (6f - 20f * (1f - spread)) + breathe, 0f, roll * -0.3f);
 
         // Wings: strong beats to climb, quick braking beats when slow, still while gliding.
-        bool working = flying && (motion.Flapping || speed < 4f || velocity.y > 1.5f);
+        bool working = flying && (motion.Flapping || ahead < 4f || velocity.y > 1.5f);
         effort = Ease(effort, working ? 1f : 0f, working ? 14f : 6f, dt);
-        spread = Ease(spread, Mathf.InverseLerp(2f, 6f, speed), 6f, dt);
+        spread = Ease(spread, Mathf.InverseLerp(2f, 6f, ahead), 6f, dt);
+        float before = beat;
         beat += dt * Mathf.PI * 2f * Mathf.Lerp(2f, motion.Flapping ? 6.2f : 7.2f, effort);
+        bool gone = bird.Out.Value || bird.Unseen;
+        if (effort > 0.5f && !bird.Out.Value && Mathf.Floor(beat / (Mathf.PI * 4f)) != Mathf.Floor(before / (Mathf.PI * 4f))) GameAudio.Play(Sfx.Wings, transform.position);
         float glide = 9f + Mathf.Sin(Time.time * 1.7f + seed) * 2.5f, wave = Mathf.Sin(beat), late = Mathf.Sin(beat - 0.75f), later = Mathf.Sin(beat - 1.3f);
         for (int i = 0; i < 2; i++)
         {
@@ -147,16 +180,17 @@ public class BirdVisual : MonoBehaviour
             harness.SetBlendShapeWeight(0, tucked);
         }
 
-        // Guns ride on the harness but keep pointing where the bird aims, whatever the body does.
-        int gun = (int)bird.Armed.Value - 1;
+        int gun = (int)bird.Gun - 1;
         armed = Mathf.MoveTowards(armed, gun >= 0 ? 1f : 0f, dt * 6f);
-        if (harness.enabled != armed > 0f) harness.enabled = armed > 0f;
+        kick = Mathf.MoveTowards(kick, 0f, dt * 6f);
+        // The harness goes away with the gun, so a hidden player looks like every other pigeon.
+        if (harness.enabled != gun >= 0) harness.enabled = gun >= 0;
         for (int i = 0; i < guns.Length; i++)
         {
-            if (guns[i].activeSelf != (i == gun)) guns[i].SetActive(i == gun);
-            if (i != gun) continue;
-            guns[i].transform.SetPositionAndRotation(mount.position, transform.rotation);
-            guns[i].transform.localScale = Vector3.one * Mathf.SmoothStep(0.3f, 1f, armed);
+            bool show = i == gun && !gone;
+            if (guns[i].activeSelf != show) guns[i].SetActive(show);
+            if (show) AimGun(i);
         }
+        if (body.forceRenderingOff != gone) body.forceRenderingOff = wings.forceRenderingOff = harness.forceRenderingOff = gone;
     }
 }

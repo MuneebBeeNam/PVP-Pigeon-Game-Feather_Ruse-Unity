@@ -28,8 +28,11 @@ public class Agent
     public ulong Id;
     public string Name;
     public PlayerAgent Player; // null for computer rivals
+    /// <summary>Null while knocked out.</summary>
     public Bird Bird;
+    public Arsenal Gear;
     public int Score;
+    public float BackAt;
 }
 
 /// <summary>
@@ -42,6 +45,9 @@ public class MatchManager : NetworkBehaviour
 
     public static MatchManager Instance { get; private set; }
     public static event Action<MatchManager> Ready;
+    /// <summary>Raised on every machine: winner, loser (NobodyIndex for an ordinary pigeon), gun. Numbers are places in Scores.</summary>
+    public static event Action<int, int, Weapon> KnockedOut;
+    public const int NobodyIndex = 255;
 
     [SerializeField] Bird birdPrefab;
     [Header("Tuning")]
@@ -49,6 +55,9 @@ public class MatchManager : NetworkBehaviour
     public int birdCount = 20;
     public int minAgents = 4;
     public float matchSeconds = 300f;
+    public int winScore = 20;
+    [Tooltip("Seconds a knocked out player waits before becoming another pigeon.")]
+    public float outSeconds = 3.5f;
 
     public readonly NetworkVariable<MatchState> State = new();
     public readonly NetworkVariable<double> EndsAt = new();
@@ -57,11 +66,15 @@ public class MatchManager : NetworkBehaviour
 
     readonly List<Agent> agents = new();
     readonly List<Bird> birds = new();
+    readonly List<(Bird bird, float at)> away = new();
     static readonly string[] BotNames = { "Bramble", "Flint", "Magpie", "Sable", "Rook", "Wren" };
 
     public float SecondsLeft => Mathf.Max(0f, (float)(EndsAt.Value - NetworkManager.ServerTime.Time));
     public IReadOnlyList<Agent> Agents => agents;
     public IReadOnlyList<Bird> Birds => birds;
+    /// <summary>Practice uses the level picked on the title screen. Online, empty seats get the middle one.</summary>
+    static BotLevel Level => OnlineSession.Online ? BotLevel.Normal : OnlineSession.PracticeLevel;
+    public Agent AgentOf(Bird b) => agents.Find(a => a.Bird == b);
 
     void Awake() => Scores = new NetworkList<ScoreEntry>();
 
@@ -96,7 +109,10 @@ public class MatchManager : NetworkBehaviour
 
     public Agent ServerAddPlayer(PlayerAgent player, ulong clientId)
     {
-        var a = new Agent { Id = clientId, Name = $"Player {clientId + 1}", Player = player };
+        var a = new Agent { Id = clientId, Name = $"Player {clientId + 1}", Player = player, Gear = player.IsOwner ? player.Gear : new Arsenal() };
+        // Somebody real takes a computer rival's seat.
+        Agent bot = State.Value == MatchState.Playing && agents.Count >= minAgents ? agents.FindLast(x => x.Player == null) : null;
+        if (bot != null) ServerRemove(bot);
         agents.Add(a);
         if (birds.Count > 0) TakeBird(a);
         WriteScores();
@@ -121,12 +137,14 @@ public class MatchManager : NetworkBehaviour
         if (!IsServer || State.Value == MatchState.Playing || birds.Count == 0) return;
         foreach (Agent bot in agents.FindAll(a => a.Player == null)) ServerRemove(bot);
         for (int i = 0; agents.Count < minAgents; i++)
-            agents.Add(new Agent { Id = BotIdBase + (ulong)i, Name = BotNames[i % BotNames.Length] });
+            agents.Add(new Agent { Id = BotIdBase + (ulong)i, Name = BotNames[i % BotNames.Length], Gear = new Arsenal() });
         foreach (Agent a in agents)
         {
             a.Score = 0;
             LeaveBird(a);
         }
+        for (int i = away.Count - 1; i >= 0; i--) Return(i);
+        Combat.Instance.ServerResetPads();
         foreach (Agent a in agents) TakeBird(a);
         WriteScores();
         EndsAt.Value = NetworkManager.ServerTime.Time + matchSeconds;
@@ -137,6 +155,45 @@ public class MatchManager : NetworkBehaviour
     {
         if (!IsSpawned || !IsServer) return;
         if (State.Value == MatchState.Playing && NetworkManager.ServerTime.Time >= EndsAt.Value) State.Value = MatchState.Ended;
+        // Practice has nobody to wait for.
+        if (State.Value == MatchState.Lobby && OnlineSession.Practising && birds.Count > 0 && agents.Count > 0) ServerStartMatch();
+        for (int i = away.Count - 1; i >= 0; i--) if (Time.time >= away[i].at) Return(i);
+        foreach (Agent a in agents) if (a.Bird == null && birds.Count > 0 && Time.time >= a.BackAt) TakeBird(a);
+    }
+
+    /// <summary>A bird ran out of health. free is true when this one should not cost the shooter a point.</summary>
+    public void ServerKnockOut(Bird bird, Agent loser, Agent winner, Weapon w, bool free)
+    {
+        if (loser != null)
+        {
+            loser.Bird = null;
+            loser.BackAt = Time.time + outSeconds;
+            if (loser.Player != null) loser.Player.ServerSync(loser);
+        }
+        bird.ServerRelease();
+        bird.Out.Value = true;
+        away.Add((bird, Time.time + UnityEngine.Random.Range(5f, 8f)));
+
+        bool counts = State.Value == MatchState.Playing && winner != null && winner != loser && !free;
+        if (counts) winner.Score = Mathf.Max(0, winner.Score + (loser != null ? 1 : -1));
+        if (loser != null || counts) KnockOutRpc(Place(winner == loser ? null : winner), Place(loser), w);
+        WriteScores();
+        if (counts && winner.Score >= winScore) State.Value = MatchState.Ended;
+    }
+
+    byte Place(Agent a) => (byte)(a == null ? NobodyIndex : agents.IndexOf(a));
+
+    [Rpc(SendTo.Everyone, InvokePermission = RpcInvokePermission.Server)]
+    void KnockOutRpc(byte winner, byte loser, Weapon w) => KnockedOut?.Invoke(winner, loser, w);
+
+    /// <summary>A knocked out bird flies back in somewhere else, as an ordinary pigeon.</summary>
+    void Return(int index)
+    {
+        Bird b = away[index].bird;
+        away.RemoveAt(index);
+        if (b == null || !b.IsSpawned) return;
+        b.ServerMove(MapRoot.Current.RandomSpot() + Vector3.up * UnityEngine.Random.Range(2f, 5f));
+        b.Out.Value = false;
     }
 
     /// <summary>Become one of the flock birds, away from other players. The old bird rejoins the flock.</summary>
@@ -147,7 +204,7 @@ public class MatchManager : NetworkBehaviour
         float bestScore = float.MinValue;
         foreach (Bird b in birds)
         {
-            if (b == null || agents.Exists(x => x.Bird == b)) continue;
+            if (b == null || b.Out.Value || agents.Exists(x => x.Bird == b)) continue;
             float nearest = 30f;
             foreach (Agent o in agents)
                 if (o.Bird != null) nearest = Mathf.Min(nearest, Vector3.Distance(o.Bird.transform.position, b.transform.position));
@@ -156,7 +213,8 @@ public class MatchManager : NetworkBehaviour
         }
         if (best == null) return;
         best.ServerRelease();
-        best.Brain = a.Player == null ? new RivalBrain() : null;
+        a.Gear.Reset();
+        best.Brain = a.Player == null ? new RivalBrain(a.Gear, Level) : null;
         a.Bird = best;
         if (a.Player != null) a.Player.ServerSync(a);
     }

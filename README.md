@@ -1,7 +1,7 @@
 # Feather Ruse
 
 An online shooter for phones where everyone is a pigeon. Up to 8 players fly around a city rooftop, perch on the
-wires, shoot each other, and hide among ordinary pigeons. First to 20 knockouts, or the most after five minutes, wins.
+wires, shoot each other, and hide among ordinary pigeons. Matches last two minutes, and the most knockouts wins.
 
 Unity 6000.7.1f1 (URP), Netcode for GameObjects 3.3.1, Multiplayer Services 2.6.0, Blender 5.3.1.
 

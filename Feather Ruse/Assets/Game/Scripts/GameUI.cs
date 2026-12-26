@@ -207,7 +207,7 @@ public partial class GameUI : MonoBehaviour
         timer.color = state == MatchState.Playing && left <= 20 ? Palette.Amber : Palette.Text;
         goal.text = state == MatchState.Lobby
             ? host ? "Start when everyone is in" : "Waiting for the host to start"
-            : OnlineSession.Practising ? $"First to {match.winScore}  -  {OnlineSession.PracticeLevel} rivals" : $"First to {match.winScore}";
+            : OnlineSession.Practising ? $"Most knockouts wins  -  {OnlineSession.PracticeLevel} rivals" : "Most knockouts wins";
         UpdateCombat(me, state);
 
         List<ScoreEntry> ranked = Ranked();

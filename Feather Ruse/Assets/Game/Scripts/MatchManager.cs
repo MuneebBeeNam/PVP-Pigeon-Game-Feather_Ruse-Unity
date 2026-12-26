@@ -54,8 +54,7 @@ public class MatchManager : NetworkBehaviour
     [Tooltip("Every pigeon on the map: players, computer rivals and ordinary birds together.")]
     public int birdCount = 20;
     public int minAgents = 4;
-    public float matchSeconds = 300f;
-    public int winScore = 20;
+    public float matchSeconds = 120f;
     [Tooltip("Seconds a knocked out player waits before becoming another pigeon.")]
     public float outSeconds = 3.5f;
 
@@ -188,7 +187,6 @@ public class MatchManager : NetworkBehaviour
         if (counts) winner.Score = Mathf.Max(0, winner.Score + (loser != null ? 1 : -1));
         if (loser != null || counts) KnockOutRpc(Place(winner == loser ? null : winner), Place(loser), w);
         WriteScores();
-        if (counts && winner.Score >= winScore) State.Value = MatchState.Ended;
     }
 
     /// <summary>They skipped the replay, but still wait as long as anybody else.</summary>

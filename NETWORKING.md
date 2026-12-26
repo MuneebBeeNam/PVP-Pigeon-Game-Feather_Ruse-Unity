@@ -50,7 +50,7 @@ both directions together:
 | Hidden, standing still | 1.8 KB/s | 3.2 KB/s |
 | Moving and shooting | 2.5 KB/s | 4.2 KB/s |
 
-That is about 1.3 MB for a five-minute match. The host uploads the shared part once per joined player. It is more than
+That is about 0.5 MB for a two-minute match. The host uploads the shared part once per joined player. It is more than
 the old walking-only game (1.1-1.6 KB/s) because birds now fly and shots must feel quick. Most of the rest is fixed cost per packet.
 
 ## Checked on 2026-12-27, two Editor processes on one PC

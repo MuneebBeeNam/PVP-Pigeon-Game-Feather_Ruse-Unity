@@ -82,8 +82,7 @@ MonoBehaviour:
   birdPrefab: {fileID: 3979205832719550323, guid: 72016b8c4de014047909405488d864db, type: 3}
   birdCount: 20
   minAgents: 4
-  matchSeconds: 300
-  winScore: 20
+  matchSeconds: 120
   outSeconds: 3.5
   Scores:
     UpdateTraits:

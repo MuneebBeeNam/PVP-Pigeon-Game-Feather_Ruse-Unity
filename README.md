@@ -62,6 +62,23 @@ lists where each one came from. All of them are CC0.
 
 The old market's models (`Blender/build_models.py`) and scene are still here but are no longer in the menu.
 
+## Agreement and privacy
+
+- On first launch players read the terms and the privacy policy, give their birth year and agree (`Agreement.cs`).
+  Nothing is contacted before that. Raise `Agreement.Version` to ask everybody again after an important change.
+- Under-13s get offline practice only, because Unity Authentication is not meant for children. The year is not stored.
+- Settings > "Delete my data" deletes the anonymous player ID and everything on the device.
+- The documents are in `Feather Ruse/Assets/Legal/`. Copies to publish, with blanks to fill in, are in `Publishing/`.
+  Change both together. If you add adverts, analytics, chat or purchases, update the policy first.
+
+## Speed
+
+Measured on a Redmi Note 11 (Adreno 610): 58-60 fps in practice, with one dip to 53. It was 28-38.
+
+- `Rooftop.shader` draws the map from baked light only. New map materials should use it.
+- `Mobile_Renderer_OnTile` does the colour effects inside the graphics chip's tile memory. It has no bloom.
+- `Sharpness.cs` lowers the screen resolution a step when a phone can't hold 60, and remembers it.
+
 ## Credits
 
 - "Pigeon 3" by tomkranis, CC-BY-4.0. Changed: rigged, tail raised, open wings and harness added.

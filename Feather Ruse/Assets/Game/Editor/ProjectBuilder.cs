@@ -105,6 +105,9 @@ public static class ProjectBuilder
         PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
         PlayerSettings.Android.forceInternetPermission = true;
 
+        // Nothing may be contacted before the player agrees, and the engine's own statistics start by themselves.
+        UnityEditor.Analytics.AnalyticsSettings.initializeOnStartup = false;
+        UnityEditor.Analytics.AnalyticsSettings.enabled = false;
         SetAppIcon();
 
         var mobile = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>("Assets/Settings/Mobile_RPAsset.asset");

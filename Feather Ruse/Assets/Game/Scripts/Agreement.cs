@@ -16,6 +16,15 @@ public static class Agreement
     public static bool Accepted => PlayerPrefs.GetInt("legal.version", 0) >= Version;
     public static bool Online => Accepted && PlayerPrefs.GetInt("legal.online", 0) == 1;
 
+    /// <summary>The engine has statistics of its own that would call home at startup. The game doesn't use them.</summary>
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void NoStatistics()
+    {
+        UnityEngine.Analytics.Analytics.initializeOnStartup = false;
+        UnityEngine.Analytics.Analytics.enabled = false;
+        UnityEngine.Analytics.Analytics.deviceStatsEnabled = false;
+    }
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     static void SignInAtStartup()
     {

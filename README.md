@@ -17,6 +17,11 @@ wires, shoot each other, and hide among ordinary pigeons. Matches last two minut
 
 Unity 6000.7.1f1 (URP), Netcode for GameObjects 3.3.1, Multiplayer Services 2.6.0, Blender 5.3.1.
 
+## Download
+
+Get the Android app from [Releases](https://github.com/MuneebBeeNam/PVP-Pigeon-Game-Feather_Ruse-Unity/releases). It
+needs Android 8 or newer on a 64-bit phone, and Android will ask you to allow installing it from your browser.
+
 ## Play
 
 Open `Feather Ruse/` in Unity (the first import takes a while), open `Assets/Game/Scenes/Core.unity`, press Play.

@@ -34,7 +34,7 @@ The game does not ask for your location, contacts, photos, camera or microphone.
 
 - Unity Technologies provides sign-in, match-making and message relay for us (Unity Gaming Services). Its policy is at https://unity.com/legal/game-player-and-app-user-privacy-policy
 - Other players in your match receive your player name, moves and scores. Matches go through Unity's relay, so players are not shown each other's IP address. One player's device runs the match for the others.
-- Google Play provides the download and follows Google's own privacy policy.
+- The store or website you got the game from, such as Google Play or GitHub, follows its own privacy policy.
 - We may share information if the law requires it.
 
 Unity may process information in countries other than yours, under the safeguards described in its policy.
@@ -50,7 +50,7 @@ Unity may process information in countries other than yours, under the safeguard
 
 In the game, open Settings on the home screen and choose "Delete my data". This deletes your anonymous player ID from Unity Authentication and clears the name and settings on your device. It takes effect at once and cannot be undone. Unity may keep some security records for a limited time, as section 5 explains.
 
-You can also ask us by email at [YOUR EMAIL]. Because the ID is random, we may ask for details that help us find it. If you uninstall the game first, we may not be able to tell which ID was yours.
+You can also contact us (see section 11). Because the ID is random, we may ask for details that help us find it. If you uninstall the game first, we may not be able to tell which ID was yours.
 
 7. CHILDREN
 
@@ -71,4 +71,4 @@ If we change this policy we will update the date above. If a change is important
 11. CONTACT
 
 [YOUR NAME OR COMPANY]
-Email: [YOUR EMAIL]
+Contact: [YOUR EMAIL]

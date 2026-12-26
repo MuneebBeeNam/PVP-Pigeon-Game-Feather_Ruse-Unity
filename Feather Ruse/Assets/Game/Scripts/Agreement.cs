@@ -55,9 +55,9 @@ public static class Agreement
         PlayerAuthentication.Forget();
     }
 
-    /// <summary>The documents are published with these blanks filled in. Inside the game they point to the store page.</summary>
+    /// <summary>The documents are published with these blanks filled in. Until then the game points to its project page.</summary>
     public static string Fill(string document) => document
         .Replace("[YOUR NAME OR COMPANY]", "the developer of Feather Ruse")
-        .Replace("[YOUR EMAIL]", "the contact address on the game's Google Play page")
+        .Replace("[YOUR EMAIL]", "the Issues page at github.com/MuneebBeeNam/PVP-Pigeon-Game-Feather_Ruse-Unity")
         .Replace("[YOUR COUNTRY]", "the country where the developer is based");
 }

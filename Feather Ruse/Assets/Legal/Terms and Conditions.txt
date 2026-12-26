@@ -59,7 +59,7 @@ You can end this agreement at any time by deleting your data in Settings and uni
 
 12. GOOGLE PLAY
 
-You got the game from Google Play. Google is not a party to this agreement and is not responsible for the game or for supporting it. Google Play's own terms also apply to your use of the store.
+If you got the game from Google Play: Google is not a party to this agreement and is not responsible for the game or for supporting it. Google Play's own terms also apply to your use of the store.
 
 13. CHANGES
 
@@ -72,4 +72,4 @@ These terms follow the laws of [YOUR COUNTRY]. If you are a consumer, you also k
 15. CONTACT
 
 [YOUR NAME OR COMPANY]
-Email: [YOUR EMAIL]
+Contact: [YOUR EMAIL]

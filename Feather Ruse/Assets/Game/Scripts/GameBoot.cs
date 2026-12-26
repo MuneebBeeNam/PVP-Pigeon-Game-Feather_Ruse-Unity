@@ -97,6 +97,9 @@ public class GameBoot : MonoBehaviour
         bool playing = PlayerAgent.Local != null && PlayerAgent.Local.Joined;
         if (titleCamera.activeSelf == playing) titleCamera.SetActive(!playing);
         if (playCamera.activeSelf != playing) playCamera.SetActive(playing);
+        // Back from somebody else's match: show the player's own choice again.
+        if (!playing && !loading && loadedMap >= 0 && loadedMap != ChosenMap && MatchManager.Instance == null && !NetworkManager.Singleton.IsListening)
+            StartCoroutine(LoadMap(ChosenMap));
         bool showBird = !playing && MapRoot.Current != null;
         if (titleBird.activeSelf != showBird) titleBird.SetActive(showBird);
         if (!showBird) return;

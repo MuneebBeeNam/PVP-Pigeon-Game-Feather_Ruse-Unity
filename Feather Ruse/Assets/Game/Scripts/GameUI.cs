@@ -24,7 +24,15 @@ public partial class GameUI : MonoBehaviour
 
     Sprite rounded, circle;
     RectTransform safe;
-    GameObject title, busy, hud, touch, menu, results, startButton, codeBox;
+    // The two models are licensed on condition that their makers are named and the changes are mentioned.
+    const string creditsText = "<b>Pigeon</b>\n\"Pigeon 3\" by <b>tomkranis</b>, licensed under Creative Commons Attribution 4.0 "
+        + "(creativecommons.org/licenses/by/4.0). Changed: given a skeleton, open wings and a harness.\n\n"
+        + "<b>Rooftop</b>\n\"School_[rooftop]\" by <b>yuuuusukeeee</b>, licensed under Creative Commons Attribution 4.0 "
+        + "(creativecommons.org/licenses/by/4.0). Changed: rebuilt and enlarged from its layout, with new materials, wires and buildings.\n\n"
+        + "<b>Sounds and music</b>\nRecordings released into the public domain (CC0) by their authors, with thanks. "
+        + "\n\n<b>Everything else</b>\nMade for Feather Ruse in Blender and Unity.";
+
+    GameObject credits, title, busy, hud, touch, menu, results, startButton, codeBox;
     TMP_Text busyText, notice, timer, goal, scores, toast, resultsTitle, resultsList, codeText, resultsWait;
     TMP_InputField nameField, codeField;
     Image fade;
@@ -149,7 +157,8 @@ public partial class GameUI : MonoBehaviour
         title.SetActive(s == Screen.Title);
         busy.SetActive(s == Screen.Busy);
         hud.SetActive(s == Screen.Play);
-        ShowPractice(false);
+        practice.SetActive(false);
+        credits.SetActive(false);
         ResetCombat();
         if (s != Screen.Play) results.SetActive(false);
         fadeLevel = 1f;
@@ -254,6 +263,7 @@ public partial class GameUI : MonoBehaviour
         BuildHud();
         BuildTitle();
         BuildPractice();
+        BuildCredits();
         BuildBusy();
         BuildResults(root);
         BuildMenu(root);
@@ -290,6 +300,20 @@ public partial class GameUI : MonoBehaviour
         MakeButton(panel, "Join", Palette.Steel, new Vector2(192, -212), new Vector2(196, 88), () => PlayJoin(codeField.text));
         MakeButton(panel, "Practice offline", Palette.Slate, new Vector2(0, -312), new Vector2(580, 88), () => ShowPractice(true));
         notice = Label(panel, "", 28, Palette.Amber, new Vector2(0, -410), new Vector2(600, 90));
+        MakeButton(t, "Credits", Palette.Ink.Alpha(0.7f), new Vector2(-110, 60), new Vector2(180, 72), () => { GameAudio.Play(Sfx.Click); credits.SetActive(true); }, 30, new Vector2(1f, 0f));
+    }
+
+    void BuildCredits()
+    {
+        RectTransform t = Stretch("Credits", title.transform);
+        credits = t.gameObject;
+        t.gameObject.AddComponent<Image>().color = Palette.Ink.Alpha(0.7f);
+        RectTransform p = Panel(t, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1180, 900), Palette.Ink.Alpha(0.96f));
+        Label(p, "Credits", 68, Palette.Amber, new Vector2(0, 380), new Vector2(1000, 90), FontStyles.Bold);
+        TMP_Text text = Label(p, creditsText, 32, Palette.Text, new Vector2(0, 20), new Vector2(1060, 600));
+        text.alignment = TextAlignmentOptions.TopLeft;
+        MakeButton(p, "Back", Palette.Steel, new Vector2(0, -376), new Vector2(560, 92), () => { GameAudio.Play(Sfx.Click); credits.SetActive(false); });
+        credits.SetActive(false);
     }
 
     void PickMap(int index)
